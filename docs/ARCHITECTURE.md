@@ -738,8 +738,9 @@ Sprites are vector art all the way to the screen: there is no build step and no 
     silhouette stroked in the theme's `--icon-edge` colour (dark on light panels, a faint
     light rim on dark ones), so an icon that is mostly white or mostly grey still shows.
     Icons drawn `mono`, and unit and terrain art, have no edge. The main menu's emblem
-    is `title.emblem`, and its backdrop is a whole map drawn from the same sprites as one
-    SVG (section 9).
+    is `title.emblem`, which is also the browser tab's icon (`ui/favicon.ts` writes it out
+    as an SVG data URL at startup, so replacing the sprite changes both), and its
+    backdrop is a whole map drawn from the same sprites as one SVG (section 9).
 
 ## 9. Renderer and UI
 
