@@ -18,7 +18,7 @@ import {
   supportGoal,
   type GoalCache,
 } from './goals';
-import { needsRepair, type Plan } from './plan';
+import { isWornDown, needsRepair, type Plan } from './plan';
 import type { Role } from './profile';
 
 /** Where a unit is heading when it has nothing to attack or capture. */
@@ -39,7 +39,7 @@ export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache
   const def = ruleset.units[unit.type]!;
 
   if (needsRepair(board, unit)) {
-    const goal = retreatGoal(board, unit);
+    const goal = retreatGoal(board, unit, !isWornDown(board, unit));
     if (leadsSomewhere(goal, unit.pos)) return { role: 'retreat', goal };
   }
   const target = plan.captureTargets.get(unit.id);

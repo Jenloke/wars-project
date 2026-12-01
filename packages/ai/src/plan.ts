@@ -71,19 +71,28 @@ export function propertyValue(board: Board, tile: TileIndex): number {
   return days * board.income;
 }
 
+/** True if the unit is worn down enough that only a property can put it right. */
+export function isWornDown(board: Board, unit: Unit): boolean {
+  return hpPips(board.ruleset, unit.hp) <= board.profile.retreatPips;
+}
+
 /**
- * True if the unit should head back to an owned property for repair or supply,
- * including an aircraft or ship whose fuel will soon only just get it home.
+ * True if the unit must refill before it goes on: low on fuel, out of ammo, or an
+ * aircraft or ship whose fuel will soon only just get it home. A supply unit can
+ * put that right as well as a property can.
  */
-export function needsRepair(board: Board, unit: Unit): boolean {
-  const { ruleset, profile } = board;
-  const def = ruleset.units[unit.type]!;
+export function needsSupply(board: Board, unit: Unit): boolean {
+  const def = board.ruleset.units[unit.type]!;
   return (
-    hpPips(ruleset, unit.hp) <= profile.retreatPips ||
-    unit.fuel <= def.maxFuel * profile.lowFuel ||
+    unit.fuel <= def.maxFuel * board.profile.lowFuel ||
     (def.maxAmmo > 0 && unit.ammo === 0) ||
     runningDry(board, unit)
   );
+}
+
+/** True if the unit should break off for repair or supply. */
+export function needsRepair(board: Board, unit: Unit): boolean {
+  return isWornDown(board, unit) || needsSupply(board, unit);
 }
 
 /** True if `unit` is partway through capturing the property it stands on. */

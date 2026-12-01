@@ -95,16 +95,31 @@ export function marchGoal(board: Board, moveType: number, cache: GoalCache): Int
   });
 }
 
-/** Owned properties that would repair `unit` and that it can stand on. */
-export function retreatGoal(board: Board, unit: Unit): Int32Array | null {
+/**
+ * Where `unit` can be put right: owned properties that repair its move type and
+ * that it can stand on, and, if it only needs fuel or ammo (`refillOnly`), the
+ * free tiles beside our supply units.
+ */
+export function retreatGoal(board: Board, unit: Unit, refillOnly: boolean): Int32Array | null {
   const { ruleset, state, me } = board;
   const moveType = ruleset.units[unit.type]!.moveType;
   const goals: TileIndex[] = [];
+  const free = (tile: TileIndex) => {
+    const occupant = state.occupant[tile]!;
+    return occupant === NO_UNIT || occupant === unit.id;
+  };
   for (let tile = 0; tile < state.owner.length; tile++) {
     if (state.owner[tile] !== me) continue;
     if (ruleset.terrain[state.terrain[tile]!]!.repairs[moveType] !== 1) continue;
-    const occupant = state.occupant[tile]!;
-    if (occupant === NO_UNIT || occupant === unit.id) goals.push(tile);
+    if (free(tile)) goals.push(tile);
+  }
+  // A supply unit refills whatever stands beside it at the start of our turn.
+  if (refillOnly) {
+    for (const friend of board.mine) {
+      if (friend.id === unit.id || !ruleset.units[friend.type]!.canSupply) continue;
+      const count = neighbours(friend.pos, state.width, state.height, adjacent);
+      for (let i = 0; i < count; i++) if (free(adjacent[i]!)) goals.push(adjacent[i]!);
+    }
   }
   return goals.length > 0 ? costsTo(ruleset, state, moveType, goals) : null;
 }
