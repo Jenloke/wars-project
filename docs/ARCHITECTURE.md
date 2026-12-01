@@ -671,8 +671,12 @@ days on every seed tried, loses none of them to fuel.
 
 **In the web app** the `AiController` waits until the last move has finished
 animating and no dialog is open, then pauses 250 ms so a player can follow each move;
-the camera and cursor follow its actions. If the reducer ever refused one of its
-actions, it would end the turn rather than retry forever.
+the camera and cursor follow its actions. While the page is hidden (a background tab
+or a minimised window) nobody can follow them, and the browser would slow its timers to
+one a second or less, so it skips the pause and only waits for a `MessageChannel` task,
+which hidden pages do not slow; the page stays responsive and the game plays on at
+full speed. If the reducer ever refused one of its actions, it would end the turn
+rather than retry forever.
 
 **Not yet**: the AI does not load or unload transports (so it never builds landers or
 transport copters), join units, or save funds for a later build. It uses its power as
@@ -762,8 +766,10 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   HUD, and the cursor is never scrolled beneath it.
 - **Tweens**: slide-along-path, attack bump, capture hop, destroy puff (also for units lost
   to fuel). They are driven by engine `events`, live in transient animation state, and
-  block input until done. The turn banner names any units that crashed or sank as the
-  turn began.
+  block input until done. A hidden page draws no frames, so tweens are skipped while it
+  is hidden and one in progress is cut short when it is hidden; otherwise the computer,
+  which waits for them, would stop until the page came back. The turn banner names any
+  units that crashed or sank as the turn began.
 - **Zustand (UI only)**: cursor, interaction mode (`idle | moving | actionMenu |
 targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable set,
   previewed path, which screen is showing (main menu or game), which dialog is open

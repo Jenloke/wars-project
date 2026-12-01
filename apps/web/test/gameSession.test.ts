@@ -129,6 +129,24 @@ describe('AiController', () => {
     expect((await pending).type).toBe('Build');
   });
 
+  it('moves without pausing, but lets the page run between moves, while unwatched', async () => {
+    const unwatched: ControllerFactory = (kind) =>
+      kind === 'ai'
+        ? new AiController({ delayMs: 60_000, watched: () => false })
+        : new LocalController();
+    const session = new GameSession(
+      ruleset,
+      newGameRecord(ruleset, twinFords, 5, ['ai', 'ai']),
+      unwatched,
+    );
+    running.push(session);
+    // A single one of its minute-long pauses would outlast the test's time limit.
+    await waitFor(session, (state) => state.day === 3);
+    // A timer still gets its turn while the game is being played.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.getState().status.kind).toBe('playing');
+  });
+
   it('ends the turn after a refused move instead of retrying it forever', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const controller = new AiController({ delayMs: 0 });
