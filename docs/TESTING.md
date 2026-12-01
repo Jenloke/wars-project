@@ -5,7 +5,7 @@ is tested, and what is checked by hand instead. It applies to every phase: a pha
 not finished until its requirements are listed here and their tests pass.
 
 Status: **Phases 1 to 5, and the compact HUD, main menu and computer opponent work that
-precede phase 6.** 344 tests in 41 files, all passing.
+precede phase 6.** 345 tests in 41 files, all passing.
 Architecture is in [ARCHITECTURE.md](ARCHITECTURE.md), commit rules in
 [COMMITS.md](COMMITS.md) and the product spec in [SPEC.md](SPEC.md).
 
