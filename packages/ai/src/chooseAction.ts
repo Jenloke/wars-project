@@ -36,10 +36,11 @@ function tacticAction(board: Board, tactic: Tactic): Action {
  * First of all it activates its commander's power once the meter is full, so
  * the rest of the turn is played with it (and a defensive power holds through
  * the enemy's turn). Then, in order of preference, it takes the best attack,
- * capture or supply with a positive expected gain; repositions one unit; builds;
- * then ends the turn. Each of those either uses the power (which cannot be used
- * again until it ends), acts with a unit (which then counts as moved) or fills a
- * base, so repeated calls always reach `EndTurn`.
+ * capture or supply with a positive expected gain; boards a passenger, drops off
+ * cargo or repositions one unit; builds; then ends the turn. Each of those either
+ * uses the power (which cannot be used again until it ends), acts with a unit
+ * (which then counts as moved) or fills a base, so repeated calls always reach
+ * `EndTurn`.
  *
  * Deterministic: the same state and profile always give the same action. Every
  * action is checked with the reducer before it is returned, so it is legal.

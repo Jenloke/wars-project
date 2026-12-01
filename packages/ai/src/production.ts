@@ -1,19 +1,25 @@
 import {
   getBuildOptions,
+  incomeOf,
   isIndirect,
   manhattan,
   maxRangeOf,
   modifiersOf,
   NO_DAMAGE,
   NO_UNIT,
+  unitMatches,
+  type Unit,
   weaponBaseDamage,
   type Action,
   type PlayerIndex,
   type TileIndex,
 } from '@tactics/engine';
-import { unitValue, type Board } from './board';
-import { costsFrom, FAR, tilesInRange } from './distance';
-import type { Plan } from './plan';
+import { dangerAt, unitValue, type Board } from './board';
+import { costsFrom, costsTo, FAR, tilesInRange } from './distance';
+import { refuelField } from './fuel';
+import { fightGoal, type GoalCache } from './goals';
+import { needsSupply, propertyValue, type Plan } from './plan';
+import { isCarrier, paceOf, rideField } from './transport';
 
 /** One enemy unit (or, before any exist, one expected kind) to build against. */
 interface Opponent {
@@ -92,21 +98,20 @@ function indirectInitiative(board: Board, owner: PlayerIndex, unitType: number):
 
 /**
  * Funds a unit of `unitType` is expected to take off the enemy army over its
- * life, less its price.
+ * life.
  *
  * An engagement is one attack, started by either side: the attacker hits first,
  * and the target fires back at its reduced strength only when both fight at close
  * range. Indirect units pick their fights, so they start more of them, and a unit
  * that cannot hurt an opponent never starts one. A unit lasts as many engagements
  * as it takes to lose its HP, so a strong, durable unit repays its price many
- * times, while one that trades badly is worth less than it costs.
+ * times, while one that trades badly takes less than it costs.
  *
  * Null if it cannot hurt any opponent.
  */
-function lifetimeValue(
+export function lifetimeValue(
   board: Board,
   unitType: number,
-  cost: number,
   army: readonly Opponent[],
 ): number | null {
   const { ruleset, state, me } = board;
@@ -156,7 +161,7 @@ function lifetimeValue(
   }
   if (!canHurt || weights === 0) return null;
   const attrition = Math.max(board.profile.minAttrition, lostShare / weights);
-  return dealtValue / weights / attrition - cost;
+  return dealtValue / weights / attrition;
 }
 
 /**
@@ -165,7 +170,7 @@ function lifetimeValue(
  * property we do not own. A port on an enclosed lake builds nothing useful.
  * `fields` caches the terrain reach from `at` per move type.
  */
-function reachesFight(
+export function reachesFight(
   board: Board,
   unitType: number,
   at: TileIndex,
@@ -194,15 +199,39 @@ function reachesFight(
   return false;
 }
 
-/** Our bases that are free to build on, nearest the enemy first. */
+/**
+ * Our buildings that an aircraft or ship of ours short of fuel could land on by
+ * the end of next turn. A unit built there would shut it out, and it would crash
+ * or sink.
+ */
+function landingSpots(board: Board): Set<TileIndex> {
+  const { ruleset, state, me } = board;
+  const spots = new Set<TileIndex>();
+  for (const unit of board.mine) {
+    const def = ruleset.units[unit.type]!;
+    if (!def.lostWithoutFuel || !needsSupply(board, unit)) continue;
+    const reach = costsFrom(ruleset, state, def.moveType, [unit.pos]);
+    for (let tile = 0; tile < state.owner.length; tile++) {
+      if (state.owner[tile] !== me || reach[tile]! > 2 * def.movePoints) continue;
+      if (ruleset.terrain[state.terrain[tile]!]!.repairs[def.moveType] === 1) spots.add(tile);
+    }
+  }
+  return spots;
+}
+
+/**
+ * Our bases that are free to build on, nearest the enemy first. A building an
+ * aircraft or ship short of fuel may need to land on is not free.
+ */
 function freeBases(board: Board): TileIndex[] {
   const { ruleset, state, me } = board;
   const fronts: TileIndex[] = board.enemies.map((enemy) => enemy.pos);
   const bases: TileIndex[] = [];
+  const landing = landingSpots(board);
   for (let tile = 0; tile < state.owner.length; tile++) {
     const owner = state.owner[tile]!;
     if (owner !== me && owner >= 0) fronts.push(tile);
-    if (owner !== me || state.occupant[tile] !== NO_UNIT) continue;
+    if (owner !== me || state.occupant[tile] !== NO_UNIT || landing.has(tile)) continue;
     if (ruleset.terrain[state.terrain[tile]!]!.builds.length > 0) bases.push(tile);
   }
   const nearest = (tile: TileIndex) => {
@@ -216,46 +245,405 @@ function freeBases(board: Board): TileIndex[] {
     .map((entry) => entry.tile);
 }
 
+/** What the whole army looks like, worked out once for every option on every base. */
+interface Muster {
+  readonly opponents: readonly Opponent[];
+  /** Units of each type we have, aboard transports included. */
+  readonly owned: ReadonlyMap<number, number>;
+  readonly armySize: number;
+  /** Armed units, which make up the army's mix. */
+  readonly armed: number;
+  /** Per mix selector: the share of our armed strength, by value, it already has. */
+  readonly shares: ReadonlyMap<string, number>;
+  readonly capturers: number;
+  readonly supplyUnits: number;
+  /** Our transports on the map. */
+  readonly carriers: readonly Unit[];
+  /**
+   * Capturing types we have or can build, and where they start from: our units of
+   * that type on the map and our bases that build it.
+   */
+  readonly capturerOrigins: ReadonlyMap<number, readonly TileIndex[]>;
+  readonly goals: GoalCache;
+}
+
+function muster(board: Board): Muster {
+  const { ruleset, state, profile, me } = board;
+  const owned = new Map<number, number>();
+  const army = [...board.mine, ...board.carried];
+  let armedValue = 0;
+  const matched = new Map<string, number>();
+  let armed = 0;
+  let capturers = 0;
+  let supplyUnits = 0;
+  for (const unit of army) {
+    owned.set(unit.type, (owned.get(unit.type) ?? 0) + 1);
+    const def = ruleset.units[unit.type]!;
+    if (def.canCapture) capturers++;
+    if (def.canSupply) supplyUnits++;
+    if (def.maxRange === 0) continue;
+    armed++;
+    const worth = (unitValue(ruleset, state, unit) * unit.hp) / ruleset.rules.maxHp;
+    armedValue += worth;
+    for (const selector of Object.keys(profile.mix)) {
+      if (unitMatches(ruleset, unit.type, selector)) {
+        matched.set(selector, (matched.get(selector) ?? 0) + worth);
+      }
+    }
+  }
+  const shares = new Map<string, number>();
+  for (const selector of Object.keys(profile.mix)) {
+    shares.set(selector, armedValue > 0 ? (matched.get(selector) ?? 0) / armedValue : 0);
+  }
+  const capturerOrigins = new Map<number, TileIndex[]>();
+  const addOrigin = (unitType: number, tile: TileIndex) => {
+    const list = capturerOrigins.get(unitType);
+    if (list === undefined) capturerOrigins.set(unitType, [tile]);
+    else list.push(tile);
+  };
+  for (const unit of board.mine) {
+    if (ruleset.units[unit.type]!.canCapture) addOrigin(unit.type, unit.pos);
+  }
+  for (let tile = 0; tile < state.owner.length; tile++) {
+    if (state.owner[tile] !== me) continue;
+    for (const unitType of ruleset.terrain[state.terrain[tile]!]!.builds) {
+      if (ruleset.units[unitType]!.canCapture) addOrigin(unitType, tile);
+    }
+  }
+  return {
+    opponents: opposition(board),
+    owned,
+    armySize: Math.max(1, army.length),
+    armed,
+    shares,
+    capturers,
+    supplyUnits,
+    carriers: board.mine.filter((unit) => isCarrier(ruleset, unit.type)),
+    capturerOrigins,
+    goals: new Map(),
+  };
+}
+
+/** True if a unit of `unitType` could walk onto `tile` from one of `origins`. */
+function walkableFrom(
+  board: Board,
+  unitType: number,
+  tile: TileIndex,
+  origins: readonly TileIndex[],
+): boolean {
+  const { ruleset, state } = board;
+  const walk = costsTo(ruleset, state, ruleset.units[unitType]!.moveType, [tile]);
+  return origins.some((origin) => walk[origin]! < FAR);
+}
+
 /**
- * The next unit to build, or null when no base is free or nothing useful is
- * affordable. Builds counter the enemy army's make-up, keep enough capturers while
- * properties are unclaimed, and spread funds so one expensive unit does not leave
- * other bases idle. Funds in the bank win nothing, so the best option is built even
- * when every option trades at a loss.
+ * Worth of a new capturer built on `at`: while we have fewer than we want and
+ * some unclaimed property can be walked to from there.
+ */
+function captureNeed(
+  board: Board,
+  plan: Plan,
+  muster: Muster,
+  unitType: number,
+  at: TileIndex,
+): number {
+  const { profile } = board;
+  if (muster.capturers >= profile.maxCapturers) return 0;
+  const reachable = plan.unclaimed.some((tile) => walkableFrom(board, unitType, tile, [at]));
+  return reachable ? profile.captureNeedDays * board.income : 0;
+}
+
+/**
+ * True if a transport of `carrierType` standing on `from` could take a unit of
+ * `cargoType` to where it can walk the rest of the way along `walk`.
+ */
+function canFerry(
+  board: Board,
+  carrierType: number,
+  cargoType: number,
+  walk: Int32Array,
+  from: TileIndex,
+): boolean {
+  if (board.ruleset.units[carrierType]!.carries[cargoType] !== 1) return false;
+  const ride = rideField(board, carrierType, cargoType, walk);
+  return ride !== null && ride[from]! < FAR;
+}
+
+/**
+ * Worth of a transport of `carrierType` built on `at`: the properties nothing of
+ * ours can walk to that it could carry a capturer to, and our units it could take
+ * to a fight they cannot walk to. A journey one of our transports could already
+ * make counts for nothing, and so does everything once we have as many
+ * transports as we want.
+ */
+function ferryNeed(
+  board: Board,
+  plan: Plan,
+  muster: Muster,
+  carrierType: number,
+  at: TileIndex,
+): number {
+  const { ruleset, state, profile } = board;
+  if (muster.carriers.length >= profile.maxCarriers) return 0;
+  const served = (cargoType: number, walk: Int32Array) =>
+    muster.carriers.some((carrier) => canFerry(board, carrier.type, cargoType, walk, carrier.pos));
+  let need = 0;
+  for (const tile of plan.unclaimed) {
+    for (const [capturer, origins] of muster.capturerOrigins) {
+      if (walkableFrom(board, capturer, tile, origins)) break;
+      const walk = costsTo(ruleset, state, ruleset.units[capturer]!.moveType, [tile]);
+      if (served(capturer, walk)) break;
+      if (!canFerry(board, carrierType, capturer, walk, at)) continue;
+      need += propertyValue(board, tile) * profile.ferryValue;
+      break;
+    }
+  }
+  for (const unit of board.mine) {
+    const def = ruleset.units[unit.type]!;
+    if (def.maxRange === 0 || def.capacity > 0) continue;
+    const walk = fightGoal(board, unit.type, muster.goals);
+    if (walk === null || walk[unit.pos]! < FAR || served(unit.type, walk)) continue;
+    if (!canFerry(board, carrierType, unit.type, walk, at)) continue;
+    need += unitValue(ruleset, state, unit) * profile.strandedValue;
+  }
+  return need;
+}
+
+/**
+ * Worth of a supply unit of `supplyType` built on `at`: the fuel and ammo our
+ * units it can reach are short of, counting only those far from a property that
+ * would refill them, and a little more for a large army that has none.
+ */
+function supplyNeed(board: Board, muster: Muster, supplyType: number, at: TileIndex): number {
+  const { ruleset, state, profile } = board;
+  if (muster.supplyUnits * profile.unitsPerSupply >= Math.max(1, muster.armed)) return 0;
+  const reach = costsFrom(ruleset, state, ruleset.units[supplyType]!.moveType, [at]);
+  let need = 0;
+  for (const unit of board.mine) {
+    const def = ruleset.units[unit.type]!;
+    if (def.canSupply || reach[unit.pos]! >= FAR) continue;
+    const fuel = unit.fuel / Math.max(1, def.maxFuel);
+    const ammo = def.maxAmmo > 0 ? unit.ammo / def.maxAmmo : 1;
+    const low = Math.min(fuel, ammo);
+    if (low >= profile.supplyNeed) continue;
+    const home = refuelField(board, def.moveType)[unit.pos]!;
+    if (home < FAR && home / paceOf(ruleset, unit.type) < profile.supplyDistance) continue;
+    need += unitValue(ruleset, state, unit) * (1 - low) * profile.supplyBuildValue;
+  }
+  if (muster.supplyUnits === 0 && muster.armed >= profile.unitsPerSupply) {
+    need += profile.supplyBaselineDays * board.income;
+  }
+  return need;
+}
+
+/** Bonus for a unit of a class the army has less of than the profile's mix asks for. */
+function mixBonus(board: Board, muster: Muster, unitType: number, cost: number): number {
+  const { ruleset, profile } = board;
+  if (muster.armed < profile.mixFrom) return 0;
+  let bonus = 0;
+  for (const [selector, wanted] of Object.entries(profile.mix)) {
+    if (!unitMatches(ruleset, unitType, selector)) continue;
+    const short = wanted - (muster.shares.get(selector) ?? 0);
+    if (short > 0) bonus += short * profile.mixWeight * cost;
+  }
+  return bonus;
+}
+
+/** A unit of `unitType` as it would stand on `at` the moment it is built. */
+function newUnit(board: Board, unitType: number, at: TileIndex): Unit {
+  const def = board.ruleset.units[unitType]!;
+  return {
+    id: NO_UNIT,
+    type: unitType,
+    owner: board.me,
+    pos: at,
+    hp: board.ruleset.rules.maxHp,
+    fuel: def.maxFuel,
+    ammo: def.maxAmmo,
+    moved: true,
+    cargo: [],
+    carrier: NO_UNIT,
+    dived: false,
+  };
+}
+
+/** A unit we could build on one base, and what it is worth there net of its price. */
+interface Purchase {
+  readonly unitType: number;
+  readonly cost: number;
+  /** What the unit is worth less the worth of the funds it takes. Only positive ones are kept. */
+  readonly value: number;
+  /** The parts of its worth that come from the army's needs rather than from fighting. */
+  readonly capture: number;
+  readonly ferry: number;
+  readonly supply: number;
+}
+
+/** Needs one purchase fills for the whole army, which a second would not fill again. */
+const SHARED_NEEDS = ['ferry', 'supply'] as const;
+
+/**
+ * Keeps each shared need on the most valuable purchase that fills it and takes it
+ * off the rest, so two transports are not bought for one journey, nor two supply
+ * units for one shortage. Purchases left worth nothing are dropped.
+ */
+function shareNeeds(menus: readonly (readonly Purchase[])[]): Purchase[][] {
+  let shared = menus.map((menu) => [...menu]);
+  for (const need of SHARED_NEEDS) {
+    let keep: Purchase | null = null;
+    for (const menu of shared) {
+      for (const purchase of menu) {
+        if (purchase[need] > 0 && (keep === null || purchase.value > keep.value)) keep = purchase;
+      }
+    }
+    shared = shared.map((menu) =>
+      menu
+        .map((purchase) =>
+          purchase[need] > 0 && purchase !== keep
+            ? { ...purchase, value: purchase.value - purchase[need], [need]: 0 }
+            : purchase,
+        )
+        .filter((purchase) => purchase.value > 0),
+    );
+  }
+  return shared;
+}
+
+/**
+ * What each unit buildable on `at` is worth there: what it should take off the
+ * enemy over its life, the captures, rides and refills the army needs it for, and
+ * a bonus toward the profile's mix, less what it stands to lose to enemies that
+ * can hit its base before it can move, and a penalty for types the army already
+ * has many of. Funds kept in the bank count for something, but less than a unit that
+ * repays its price, so only units worth more than their price times
+ * `bankValue` are listed. Unaffordable units are listed too, for saving up.
+ */
+function purchasesAt(board: Board, plan: Plan, muster: Muster, at: TileIndex): Purchase[] {
+  const { ruleset, state, profile } = board;
+  const maxHp = ruleset.rules.maxHp;
+  const fields = new Map<number, Int32Array>();
+  const purchases: Purchase[] = [];
+  for (const option of getBuildOptions(ruleset, state, at)) {
+    const { unitType, cost } = option;
+    const def = ruleset.units[unitType]!;
+    let worth = 0;
+    if (def.maxRange > 0 && reachesFight(board, unitType, at, fields)) {
+      worth += lifetimeValue(board, unitType, muster.opponents) ?? 0;
+      worth += mixBonus(board, muster, unitType, cost);
+    }
+    const capture = def.canCapture ? captureNeed(board, plan, muster, unitType, at) : 0;
+    const ferry = isCarrier(ruleset, unitType) ? ferryNeed(board, plan, muster, unitType, at) : 0;
+    const supply = def.canSupply ? supplyNeed(board, muster, unitType, at) : 0;
+    worth += capture + ferry + supply;
+    // A new unit cannot move until next turn, so it takes whatever is aimed at its base.
+    worth -= profile.buildExposure * dangerAt(board, newUnit(board, unitType, at), at, maxHp);
+    if (worth <= 0) continue;
+    const common = (muster.owned.get(unitType) ?? 0) / muster.armySize;
+    const value = worth - profile.diversity * common * cost - profile.bankValue * cost;
+    if (value > 0) purchases.push({ unitType, cost, value, capture, ferry, supply });
+  }
+  return purchases;
+}
+
+/** Funds are counted in steps this size when choosing what to buy. */
+const FUNDS_STEP = 100;
+
+/**
+ * The purchases, one or none per base, that are worth the most together within
+ * `budget`. A knapsack over the bases: each base's best choice depends on what the
+ * funds left would buy at the others, so one expensive unit is bought when it is
+ * worth more than several cheaper ones, and not when it would leave better uses
+ * of the funds undone.
+ */
+function bestPurchases(
+  menus: readonly (readonly Purchase[])[],
+  budget: number,
+): { picks: (Purchase | null)[]; value: number } {
+  const slots = Math.max(0, Math.floor(budget / FUNDS_STEP));
+  const count = menus.length;
+  const best: Float64Array[] = [];
+  const choice: Int16Array[] = [];
+  for (let i = 0; i <= count; i++) {
+    best.push(new Float64Array(slots + 1));
+    choice.push(new Int16Array(slots + 1).fill(-1));
+  }
+  for (let i = count - 1; i >= 0; i--) {
+    const menu = menus[i]!;
+    for (let funds = 0; funds <= slots; funds++) {
+      let value = best[i + 1]![funds]!;
+      let pick = -1;
+      for (let k = 0; k < menu.length; k++) {
+        const steps = Math.ceil(menu[k]!.cost / FUNDS_STEP);
+        if (steps > funds) continue;
+        const total = menu[k]!.value + best[i + 1]![funds - steps]!;
+        if (total > value) {
+          value = total;
+          pick = k;
+        }
+      }
+      best[i]![funds] = value;
+      choice[i]![funds] = pick;
+    }
+  }
+  const picks: (Purchase | null)[] = [];
+  let funds = slots;
+  for (let i = 0; i < count; i++) {
+    const k = choice[i]![funds]!;
+    if (k < 0) {
+      picks.push(null);
+      continue;
+    }
+    const purchase = menus[i]![k]!;
+    picks.push(purchase);
+    funds -= Math.ceil(purchase.cost / FUNDS_STEP);
+  }
+  return { picks, value: best[0]![slots]! };
+}
+
+/**
+ * Funds to hold back this turn so the most valuable unit we cannot yet afford can
+ * be bought within `saveTurns`. Saving is worth it when that unit, discounted
+ * for each turn it waits, is worth more than what the held-back funds would buy
+ * now. Never while capturers are still wanted: property taken early pays for
+ * the rest of the game. 0 to spend freely.
+ */
+function savings(board: Board, menus: readonly (readonly Purchase[])[], funds: number): number {
+  const { ruleset, state, profile, me } = board;
+  if (menus.some((menu) => menu.some((purchase) => purchase.capture > 0))) return 0;
+  let goal: Purchase | null = null;
+  for (const menu of menus) {
+    for (const purchase of menu) {
+      if (purchase.cost > funds && (goal === null || purchase.value > goal.value)) goal = purchase;
+    }
+  }
+  if (goal === null) return 0;
+  const income = incomeOf(ruleset, state, me);
+  if (income <= 0) return 0;
+  const turns = Math.ceil((goal.cost - funds) / income);
+  if (turns > profile.saveTurns) return 0;
+  const reserve = Math.max(0, goal.cost - turns * income);
+  const spendFreely = bestPurchases(menus, funds).value;
+  const spendLess = bestPurchases(menus, funds - reserve).value;
+  return goal.value * profile.saveDiscount ** turns > spendFreely - spendLess ? reserve : 0;
+}
+
+/**
+ * The next unit to build, or null when no base is free or nothing is worth its
+ * price. Each unit is valued for what it should take off the enemy army, for the
+ * captures, rides and refills the army needs, and for the profile's mix; then the
+ * best set of purchases across all free bases is chosen for the funds, saving up
+ * for a stronger unit when that is worth the wait. Units are built nearest the
+ * enemy first.
  */
 export function findBuild(board: Board, plan: Plan): Action | null {
-  const { ruleset, state, profile, me } = board;
-  const funds = state.players[me]!.funds;
+  const funds = board.state.players[board.me]!.funds;
   const bases = freeBases(board);
   if (bases.length === 0) return null;
-
-  const army = opposition(board);
-  const needCapturers = plan.unclaimed > 0 && plan.capturers < profile.maxCapturers;
-  const owned = new Map<number, number>();
-  for (const unit of board.mine) owned.set(unit.type, (owned.get(unit.type) ?? 0) + 1);
-  const armySize = Math.max(1, board.mine.length);
-
-  for (const at of bases) {
-    const options = getBuildOptions(ruleset, state, at).filter((option) => option.affordable);
-    if (options.length === 0) continue;
-    const cheapest = Math.min(...options.map((option) => option.cost));
-    const evenSplit = (funds / bases.length) * profile.budgetShare;
-    const budget = Math.max(cheapest, Math.min(funds, evenSplit));
-    const fields = new Map<number, Int32Array>();
-
-    let best: { unitType: number; score: number } | null = null;
-    for (const option of options) {
-      if (option.cost > budget) continue;
-      const def = ruleset.units[option.unitType]!;
-      const lifetime = lifetimeValue(board, option.unitType, option.cost, army);
-      if (lifetime === null && !(needCapturers && def.canCapture)) continue;
-      if (!reachesFight(board, option.unitType, at, fields)) continue;
-      const common = (owned.get(option.unitType) ?? 0) / armySize;
-      let score = (lifetime ?? 0) - profile.diversity * common * option.cost;
-      if (needCapturers && def.canCapture) score += profile.captureNeedDays * board.income;
-      if (best === null || score > best.score) best = { unitType: option.unitType, score };
-    }
-    if (best !== null) return { type: 'Build', at, unitType: best.unitType };
-  }
-  return null;
+  const army = muster(board);
+  const menus = shareNeeds(bases.map((at) => purchasesAt(board, plan, army, at)));
+  const budget = funds - savings(board, menus, funds);
+  const { picks } = bestPurchases(menus, budget);
+  const first = picks.findIndex((pick) => pick !== null);
+  if (first < 0) return null;
+  return { type: 'Build', at: bases[first]!, unitType: picks[first]!.unitType };
 }

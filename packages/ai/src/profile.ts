@@ -4,12 +4,27 @@
  * - `capture`: walk to the property it has been assigned.
  * - `fight`: close in on enemies it can hurt (direct fire).
  * - `artillery`: reach a tile from which enemies will be in range (indirect fire).
- * - `retreat`: return to an owned property to repair and resupply.
+ * - `retreat`: return to an owned property to repair and resupply, or to a supply unit.
  * - `support`: stay next to friendly units (supply carriers).
  * - `march`: head for enemy property when there is nothing else to do.
  * - `hold`: nowhere to go, but standing on a base that should be left free.
+ * - `board`: walk to where a transport will pick it up.
+ * - `pickup`: a transport going to pick up a passenger.
+ * - `ferry`: a transport taking its cargo to where it should get off.
+ * - `standby`: a transport with no passenger, staying near units it could carry.
  */
-export type Role = 'capture' | 'fight' | 'artillery' | 'retreat' | 'support' | 'march' | 'hold';
+export type Role =
+  | 'capture'
+  | 'fight'
+  | 'artillery'
+  | 'retreat'
+  | 'support'
+  | 'march'
+  | 'hold'
+  | 'board'
+  | 'pickup'
+  | 'ferry'
+  | 'standby';
 
 /**
  * Tuning for the computer opponent. These are play-style heuristics, not game
@@ -43,8 +58,10 @@ export interface AiProfile {
 
   /** Days of income a captured property is worth. */
   readonly captureIncomeDays: number;
-  /** Extra days of income for a property that builds units. */
+  /** Extra days of income for a property that builds units that can reach the fight. */
   readonly productionBonusDays: number;
+  /** Further days for one that builds kinds of units none of our buildings can. */
+  readonly newProductionDays: number;
   /** Extra days of income for an HQ that is not captured this turn. */
   readonly hqBonusDays: number;
   /** Multiplier for taking a property from an enemy instead of from neutral. */
@@ -60,8 +77,13 @@ export interface AiProfile {
 
   /** How many turns of walking each kind of property is worth when assigning capturers. */
   readonly hqPriority: number;
-  readonly basePriority: number;
+  /** A building that makes units the army can use. */
+  readonly productionPriority: number;
+  /** Further turns for one that makes kinds of units none of our buildings can. */
+  readonly newProductionPriority: number;
   readonly enemyPropertyPriority: number;
+  /** Turns of walking counted against a property enemies could fire on next turn. */
+  readonly contestedPriority: number;
 
   /** HP pips at or below which a unit goes back to repair. */
   readonly retreatPips: number;
@@ -74,6 +96,8 @@ export interface AiProfile {
   readonly fuelReserve: number;
   /** Cost, in days of income, of ending a move on a base that could build. */
   readonly blockBaseDays: number;
+  /** Cost, in days of income, of ending a move on a property another unit is going to capture. */
+  readonly blockCaptureDays: number;
   /** Worth, in days of income, of standing on an own HQ an enemy capturer can reach. */
   readonly guardHqDays: number;
   /** Base damage below which a unit does not go looking for that target. */
@@ -86,12 +110,53 @@ export interface AiProfile {
   /** Share of fuel or ammo below which a unit counts as needing supply. */
   readonly supplyNeed: number;
 
-  /** Largest multiple of an even split of funds across free bases one build may spend. */
-  readonly budgetShare: number;
+  /** Turns of walking beyond which a unit looks for a ride in a transport. */
+  readonly minRideTurns: number;
+  /** Turns a ride must save over walking to be worth arranging. */
+  readonly rideMargin: number;
+  /** Turns a ride toward a fight must save, more than a capturer's ride since it heads into danger. */
+  readonly fightRideMargin: number;
+  /** Most turns a ride is counted as saving, so a unit that could never walk there is not valued without limit. */
+  readonly rideHorizon: number;
+
+  /**
+   * Worth of a fund kept in the bank, against a fund spent on a unit. Below 1, so
+   * a unit that only just repays its price is still bought over idle funds.
+   */
+  readonly bankValue: number;
+  /** Share of the danger on its base counted against a unit about to be built there. */
+  readonly buildExposure: number;
+  /** Most turns the AI holds funds back to afford a stronger unit. */
+  readonly saveTurns: number;
+  /** Share of a unit's worth kept for each turn it has to wait to be bought. */
+  readonly saveDiscount: number;
+  /**
+   * The army make-up to build toward: per unit selector (a tag, move type, unit id,
+   * `direct` or `indirect`), the share of the armed army's value it should have.
+   */
+  readonly mix: Readonly<Record<string, number>>;
+  /** Worth of a unit, as a share of its price, per share of the army its class is short of. */
+  readonly mixWeight: number;
+  /** Armed units the army must have before its mix counts. */
+  readonly mixFrom: number;
   /** Capturing units kept in the field while properties remain unclaimed. */
   readonly maxCapturers: number;
   /** Worth, in days of income, of a new capturer while properties remain unclaimed. */
   readonly captureNeedDays: number;
+  /** Most transports kept for ferrying units. */
+  readonly maxCarriers: number;
+  /** Worth of a transport, as a multiple of each property it alone could take a capturer to. */
+  readonly ferryValue: number;
+  /** Worth of a transport, as a share of each unit it alone could take to the fight. */
+  readonly strandedValue: number;
+  /** Armed units for each supply unit the army keeps. */
+  readonly unitsPerSupply: number;
+  /** Turns from a property that would refill it beyond which a unit counts as far from supply. */
+  readonly supplyDistance: number;
+  /** Worth of a supply unit, as a share of the value of the fuel and ammo it would restore. */
+  readonly supplyBuildValue: number;
+  /** Worth, in days of income, of a first supply unit for an army big enough to need one. */
+  readonly supplyBaselineDays: number;
   /** Share of its engagements with direct units an indirect unit gets to start. */
   readonly indirectInitiative: number;
   /** Extra share of those engagements per tile of range its commander adds. */
@@ -111,6 +176,10 @@ export const DEFAULT_PROFILE: AiProfile = {
     support: 0.3,
     march: 0.3,
     hold: 0,
+    board: 0.5,
+    pickup: 0.4,
+    ferry: 0.5,
+    standby: 0.2,
   },
   danger: {
     capture: 0.6,
@@ -120,6 +189,10 @@ export const DEFAULT_PROFILE: AiProfile = {
     support: 1,
     march: 0.6,
     hold: 1,
+    board: 0.6,
+    pickup: 1,
+    ferry: 1,
+    standby: 1.2,
   },
   minCaution: 0.5,
   maxCaution: 1.5,
@@ -132,7 +205,8 @@ export const DEFAULT_PROFILE: AiProfile = {
   captureBreak: 0.5,
 
   captureIncomeDays: 3,
-  productionBonusDays: 2,
+  productionBonusDays: 3,
+  newProductionDays: 4,
   hqBonusDays: 10,
   enemyPropertyFactor: 1.5,
   captureProgress: 0.8,
@@ -141,13 +215,16 @@ export const DEFAULT_PROFILE: AiProfile = {
   minIncome: 1000,
 
   hqPriority: 1.5,
-  basePriority: 0.5,
+  productionPriority: 2.5,
+  newProductionPriority: 2.5,
   enemyPropertyPriority: 0.5,
+  contestedPriority: 1,
 
   retreatPips: 3,
   lowFuel: 0.2,
   fuelReserve: 5,
   blockBaseDays: 1.5,
+  blockCaptureDays: 4,
   guardHqDays: 8,
   minTargetDamage: 25,
   minMoveGain: 1,
@@ -155,9 +232,27 @@ export const DEFAULT_PROFILE: AiProfile = {
   supplyValue: 0.25,
   supplyNeed: 0.5,
 
-  budgetShare: 1.5,
+  minRideTurns: 2,
+  rideMargin: 1,
+  fightRideMargin: 2,
+  rideHorizon: 8,
+
+  bankValue: 0.8,
+  buildExposure: 0.5,
+  saveTurns: 2,
+  saveDiscount: 0.8,
+  mix: { indirect: 0.2 },
+  mixWeight: 4,
+  mixFrom: 4,
   maxCapturers: 6,
   captureNeedDays: 3,
+  maxCarriers: 2,
+  ferryValue: 2.5,
+  strandedValue: 1,
+  unitsPerSupply: 8,
+  supplyDistance: 2,
+  supplyBuildValue: 0.6,
+  supplyBaselineDays: 2.5,
   indirectInitiative: 0.5,
   rangeInitiative: 0.1,
   minAttrition: 0.05,

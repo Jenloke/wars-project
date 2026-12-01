@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { compileRuleset, getBuildOptions, getUnitOptions, type GameState } from '../src/index';
+import {
+  compileRuleset,
+  getBuildOptions,
+  getUnitOptions,
+  unitMatches,
+  type GameState,
+} from '../src/index';
 import { apply, at, makeGame, reject, rules, testRuleset, unitAt, withUnit } from './fixtures';
 
 function fullRound(state: GameState): GameState {
@@ -210,11 +216,49 @@ describe('transport', () => {
     expect(ruleset.units[ruleset.unitIndex.get('artillery')!]!.tags).toEqual(['heavy']);
   });
 
+  it('matches compiled units by id, move type, tag and weapon class', () => {
+    const units = testRuleset.units.map((unit) =>
+      unit.id === 'artillery' ? { ...unit, tags: ['heavy'] } : unit,
+    );
+    const ruleset = compileRuleset({ ...testRuleset, units });
+    const named = (selector: string) =>
+      ruleset.units
+        .filter((_unit, type) => unitMatches(ruleset, type, selector))
+        .map((unit) => unit.id);
+    expect(named('apc')).toEqual(['apc']);
+    expect(named('tread')).toEqual(expect.arrayContaining(['artillery', 'apc']));
+    expect(named('heavy')).toEqual(['artillery']);
+    expect(named('indirect')).toEqual(['artillery']);
+    expect(named('direct')).not.toContain('artillery');
+    expect(named('direct')).not.toContain('apc');
+    // Unlike rules data, a selector that names nothing is not an error.
+    expect(named('boat')).toEqual([]);
+  });
+
   it('refuses a cargo rule that names no unit', () => {
     const units = testRuleset.units.map((unit) =>
       unit.id === 'apc' ? { ...unit, transport: { capacity: 1, carries: ['boat'] } } : unit,
     );
     expect(() => compileRuleset({ ...testRuleset, units })).toThrow(/"boat" matches no unit/);
+  });
+
+  it('takes its cargo with it when its side is defeated', () => {
+    // The cargo has the lower id, so it is reached before its transport.
+    let state = makeGame(
+      ['....'],
+      [
+        { x: 0, y: 0, type: 'infantry', owner: 0 },
+        { x: 1, y: 0, type: 'apc', owner: 0 },
+        { x: 3, y: 0, type: 'infantry', owner: 1 },
+      ],
+    );
+    const infantry = unitAt(state, 0, 0).id;
+    const apc = unitAt(state, 1, 0).id;
+    state = apply(state, { type: 'Load', unit: infantry, path: [1] }).state;
+    const { state: ended } = apply(state, { type: 'Resign' });
+    expect(ended.status).toEqual({ kind: 'won', winner: 1, reason: 'resign' });
+    expect(ended.units[infantry]).toBeUndefined();
+    expect(ended.units[apc]).toBeUndefined();
   });
 
   it('loses its cargo when destroyed', () => {

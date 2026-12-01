@@ -330,10 +330,36 @@ function lookup(index: ReadonlyMap<string, number>, id: string, kind: string): n
 export const DIRECT_UNITS: UnitSelector = 'direct';
 export const INDIRECT_UNITS: UnitSelector = 'indirect';
 
+/** What a selector can name a unit by, in raw and compiled rules alike. */
+function selects(
+  selector: UnitSelector,
+  id: string,
+  moveType: string,
+  tags: readonly string[],
+  maxRange: number,
+): boolean {
+  if (selector === DIRECT_UNITS) return maxRange === 1;
+  if (selector === INDIRECT_UNITS) return maxRange > 1;
+  return selector === id || selector === moveType || tags.includes(selector);
+}
+
 function matches(selector: UnitSelector, unit: RawUnitDef): boolean {
-  if (selector === DIRECT_UNITS) return unit.maxRange === 1;
-  if (selector === INDIRECT_UNITS) return unit.maxRange > 1;
-  return selector === unit.id || selector === unit.moveType || (unit.tags ?? []).includes(selector);
+  return selects(selector, unit.id, unit.moveType, unit.tags ?? [], unit.maxRange);
+}
+
+/**
+ * True if `selector` names the unit type `unitType`, by the same rules as
+ * selectors in rules data: its id, its move type, one of its tags, or `direct`
+ * or `indirect`. Unlike rules data, a selector that names no unit is not an
+ * error here, so code can ask about classes a ruleset may not have.
+ */
+export function unitMatches(
+  ruleset: CompiledRuleset,
+  unitType: number,
+  selector: UnitSelector,
+): boolean {
+  const unit = ruleset.units[unitType]!;
+  return selects(selector, unit.id, ruleset.moveTypes[unit.moveType]!, unit.tags, unit.maxRange);
 }
 
 /**

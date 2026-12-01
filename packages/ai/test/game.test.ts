@@ -61,25 +61,38 @@ describe('full games on Twin Fords', () => {
 });
 
 describe('full games on Tern Reach', () => {
-  it('fights with aircraft, and brings them home before they run dry', () => {
+  it('fights with aircraft and ships, ferries units, and brings aircraft home in time', () => {
     let state = createGame(rules, maps.get('ternReach'), {
       seed: 5,
       players: [{ controller: 'ai' }, { controller: 'ai' }],
     });
     const built = new Set<string>();
+    const orders = new Map<string, number>();
     let lostToFuel = 0;
+    let lostAboard = 0;
     while (state.status.kind === 'playing' && state.day <= 60) {
-      const result = applyAction(rules, state, chooseAction(rules, state));
+      const action = chooseAction(rules, state);
+      const result = applyAction(rules, state, action);
       if (!result.ok) throw new Error(result.error);
+      orders.set(action.type, (orders.get(action.type) ?? 0) + 1);
       for (const event of result.events) {
-        if (event.type === 'UnitBuilt') {
-          built.add(rules.units[result.state.units[event.unit]!.type]!.tags.join(' '));
-        }
-        if (event.type === 'UnitDestroyed' && event.cause === 'fuel') lostToFuel++;
+        if (event.type === 'UnitBuilt')
+          built.add(rules.units[result.state.units[event.unit]!.type]!.id);
+        if (event.type !== 'UnitDestroyed') continue;
+        if (event.cause === 'fuel') lostToFuel++;
+        lostAboard += state.units[event.unit]!.cargo.length;
       }
       state = result.state;
     }
-    expect([...built].some((tags) => tags.includes('air'))).toBe(true);
+    const kinds = [...built].map((id) => rules.units[rules.unitIndex.get(id)!]!);
+    expect(kinds.some((def) => def.tags.includes('air') && def.maxRange > 0)).toBe(true);
+    expect(kinds.some((def) => def.capacity > 0)).toBe(true);
+    expect(kinds.some((def) => def.maxRange > 1)).toBe(true);
+    expect(kinds.some((def) => def.cost >= 20000)).toBe(true);
+    // Every unit that boards gets off again, and none is lost aboard.
+    expect(orders.get('Load') ?? 0).toBeGreaterThan(0);
+    expect(orders.get('Unload')).toBeGreaterThan(0);
+    expect(lostAboard).toBe(0);
     expect(lostToFuel).toBe(0);
     // Sixty days of play: a few seconds, longer than the default on a busy machine.
   }, 30_000);

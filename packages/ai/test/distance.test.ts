@@ -27,6 +27,16 @@ describe('terrain distances', () => {
     const state = makeGame(['.....']);
     expect(Array.from(costsTo(rules, state, tread, [0, 4]))).toEqual([0, 1, 2, 1, 0]);
   });
+
+  it('searches once per game for the same goals, and never across maps', () => {
+    const state = makeGame(['.F...']);
+    const later = { ...state, day: 5 }; // a later position on the same terrain
+    expect(costsTo(rules, later, tread, [4])).toBe(costsTo(rules, state, tread, [4]));
+    expect(costsTo(rules, state, tread, [3])).not.toBe(costsTo(rules, state, tread, [4]));
+    const other = makeGame(['.....']);
+    expect(costsTo(rules, other, tread, [4])[0]).toBe(4);
+    expect(costsTo(rules, state, tread, [4])[0]).toBe(5);
+  });
 });
 
 describe('tilesInRange', () => {

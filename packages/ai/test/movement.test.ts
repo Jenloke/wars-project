@@ -69,6 +69,20 @@ describe('movement', () => {
     expect(destination(state, move)).not.toBe(at(state, 0, 0));
   });
 
+  it('keeps off a property one of its capturers is heading for', () => {
+    // The tank marches on the enemy HQ, but parked on it, it would stop the capture.
+    const state = makeGame(
+      ['h......'],
+      [
+        { x: 3, y: 0, type: 'tank', owner: 0 },
+        { x: 6, y: 0, type: 'infantry', owner: 0 },
+      ],
+    );
+    const action = chooseAction(rules, state);
+    expect(action).toMatchObject({ type: 'Move', unit: unitAt(state, 3, 0).id });
+    expect(destination(state, action)).not.toBe(at(state, 0, 0));
+  });
+
   it('heads for its assigned property when it cannot reach one this turn', () => {
     const state = makeGame(['........C'], [{ x: 0, y: 0, type: 'infantry', owner: 0 }]);
     const action = chooseAction(rules, state);
@@ -89,7 +103,7 @@ describe('capture plan', () => {
     const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
     expect(plan.captureTargets.get(unitAt(state, 1, 0).id)).toBe(at(state, 0, 0));
     expect(plan.captureTargets.get(unitAt(state, 2, 0).id)).toBe(at(state, 10, 0));
-    expect(plan.unclaimed).toBe(0);
+    expect(plan.unclaimed).toHaveLength(0);
   });
 
   it('leaves badly damaged capturers out, unless they are mid-capture', () => {
@@ -104,7 +118,31 @@ describe('capture plan', () => {
     const plan = makePlan(readBoard(rules, capturing, DEFAULT_PROFILE));
     expect(plan.captureTargets.has(unitAt(state, 1, 0).id)).toBe(false);
     expect(plan.captureTargets.get(unitAt(state, 5, 0).id)).toBe(at(state, 5, 0));
-    expect(plan.unclaimed).toBe(1);
+    expect(plan.unclaimed).toHaveLength(1);
+  });
+
+  it('takes a building that makes units before a nearer city', () => {
+    const state = makeGame(['C.......N'], [{ x: 2, y: 0, type: 'infantry', owner: 0 }]);
+    const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
+    expect(plan.captureTargets.get(unitAt(state, 2, 0).id)).toBe(at(state, 8, 0));
+  });
+
+  it('takes a building that makes new kinds of units before one more base', () => {
+    const state = makeGame(['R..N...T'], [{ x: 5, y: 0, type: 'infantry', owner: 0 }]);
+    const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
+    expect(plan.captureTargets.get(unitAt(state, 5, 0).id)).toBe(at(state, 7, 0));
+  });
+
+  it('takes a safe property before an equally near one under enemy guns', () => {
+    const state = makeGame(
+      ['C.......C', '.........'],
+      [
+        { x: 4, y: 0, type: 'infantry', owner: 0 },
+        { x: 0, y: 1, type: 'tank', owner: 1 },
+      ],
+    );
+    const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
+    expect(plan.captureTargets.get(unitAt(state, 4, 0).id)).toBe(at(state, 8, 0));
   });
 
   it('skips properties an enemy is standing on', () => {

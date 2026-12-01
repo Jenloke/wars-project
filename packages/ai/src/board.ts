@@ -10,6 +10,7 @@ import {
   UNREACHABLE,
   maxRangeOf,
   unitCost,
+  weaponBaseDamage,
   type CompiledRuleset,
   type GameState,
   type MoveField,
@@ -35,6 +36,8 @@ export interface Board {
   readonly me: PlayerIndex;
   /** The AI's units on the map, by ascending id. */
   readonly mine: readonly Unit[];
+  /** The AI's units aboard its transports, by ascending id. */
+  readonly carried: readonly Unit[];
   /** Units of living opponents on the map, by ascending id. */
   readonly enemies: readonly Unit[];
   /** Per tile: enemy units that could attack it next turn. */
@@ -50,6 +53,17 @@ export interface Board {
 /** What a unit is worth: its build cost to its owner. */
 export function unitValue(ruleset: CompiledRuleset, state: GameState, unit: Unit): number {
   return unitCost(ruleset, state, unit.owner, unit.type);
+}
+
+/** What losing `unit` would cost: itself and, for a transport, everything aboard. */
+function stake(ruleset: CompiledRuleset, state: GameState, unit: Unit): number {
+  let worth = unitValue(ruleset, state, unit);
+  for (const id of unit.cargo) {
+    const cargo = state.units[id];
+    if (cargo !== undefined)
+      worth += (unitValue(ruleset, state, cargo) * cargo.hp) / ruleset.rules.maxHp;
+  }
+  return worth;
 }
 
 let threatField: MoveField = createMoveField(0);
@@ -117,14 +131,21 @@ export function readBoard(ruleset: CompiledRuleset, state: GameState, profile: A
   const me = state.activePlayer;
   const maxHp = ruleset.rules.maxHp;
   const mine: Unit[] = [];
+  const carried: Unit[] = [];
   const enemies: Unit[] = [];
   let myValue = 0;
   let enemyValue = 0;
 
   // Integer keys enumerate in ascending order, so both lists are sorted by id.
   for (const unit of Object.values(state.units)) {
-    if (unit.pos === NO_TILE) continue;
     const worth = (unitValue(ruleset, state, unit) * unit.hp) / maxHp;
+    if (unit.pos === NO_TILE) {
+      if (unit.owner === me) {
+        carried.push(unit);
+        myValue += worth;
+      }
+      continue;
+    }
     if (unit.owner === me) {
       mine.push(unit);
       myValue += worth;
@@ -143,6 +164,7 @@ export function readBoard(ruleset: CompiledRuleset, state: GameState, profile: A
     profile,
     me,
     mine,
+    carried,
     enemies,
     ...mapThreats(ruleset, state, enemies),
     income: Math.max(state.incomePerProperty, profile.minIncome),
@@ -188,13 +210,25 @@ export function expectedDamage(
   return average < defenderHp ? average : defenderHp;
 }
 
+/** True if some enemy that could fire on `tile` next turn can hurt a unit of `unitType`. */
+export function underFire(board: Board, tile: TileIndex, unitType: number): boolean {
+  const list = board.attackers[tile];
+  if (list === undefined) return false;
+  return list.some((id) => {
+    const enemy = board.state.units[id];
+    if (enemy === undefined) return false;
+    const damage = weaponBaseDamage(board.ruleset, enemy.type, enemy.ammo, unitType);
+    return damage !== NO_DAMAGE && damage > 0;
+  });
+}
+
 /**
  * Funds `unit` can expect to lose standing on `tile` with `hp` next turn. Each
  * enemy in range is judged by the damage it would deal, less part of what our
  * counterattack would take back. Each enemy fires once a turn and has other
  * targets, so the worst one counts in full and the rest only in part. Never more
- * than the unit is worth. `ignore` leaves one enemy out (a target about to be
- * destroyed).
+ * than the unit is worth, counting a transport's cargo, which is lost with it.
+ * `ignore` leaves one enemy out (a target about to be destroyed).
  */
 export function dangerAt(
   board: Board,
@@ -207,7 +241,7 @@ export function dangerAt(
   if (list === undefined || hp <= 0) return 0;
   const { ruleset, state, profile } = board;
   const maxHp = ruleset.rules.maxHp;
-  const worth = unitValue(ruleset, state, unit);
+  const worth = stake(ruleset, state, unit);
   let total = 0;
   let worst = 0;
 

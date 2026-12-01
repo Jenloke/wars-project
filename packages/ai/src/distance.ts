@@ -42,13 +42,17 @@ function heapPop(heap: number[]): number {
  * `toGoals` false: cost of walking from the nearest source to each tile.
  * `toGoals` true: cost of walking from each tile to the nearest source. Entering a
  * tile costs that tile's terrain, so the two directions differ on mixed terrain.
+ *
+ * `seeds`, when given, is the cost already counted at each source (parallel to
+ * `sources`), so a source can stand for the rest of a longer journey.
  */
 function terrainDijkstra(
   ruleset: CompiledRuleset,
   state: GameState,
   moveType: number,
-  sources: Iterable<TileIndex>,
+  sources: readonly TileIndex[],
   toGoals: boolean,
+  seeds?: readonly number[],
 ): Int32Array {
   const { width, height, terrain } = state;
   const tileCount = width * height;
@@ -57,10 +61,12 @@ function terrainDijkstra(
   const dist = new Int32Array(tileCount).fill(FAR);
   const heap: number[] = [];
 
-  for (const source of sources) {
-    if (moveCost[row + terrain[source]!] === IMPASSABLE || dist[source] === 0) continue;
-    dist[source] = 0;
-    heapPush(heap, source);
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i]!;
+    const start = seeds === undefined ? 0 : seeds[i]!;
+    if (moveCost[row + terrain[source]!] === IMPASSABLE || dist[source]! <= start) continue;
+    dist[source] = start;
+    heapPush(heap, start * tileCount + source);
   }
 
   while (heap.length > 0) {
@@ -99,24 +105,82 @@ function terrainDijkstra(
   return dist;
 }
 
-/** Movement cost from the nearest of `origins` to every tile, or `FAR`. */
+/** Fields kept per ruleset and terrain layout, by a key naming the search. */
+const remembered = new WeakMap<
+  CompiledRuleset,
+  WeakMap<readonly number[], Map<string, Int32Array>>
+>();
+/** Fields kept per terrain layout before the oldest are dropped. */
+const REMEMBER_LIMIT = 512;
+
+/**
+ * A field computed once per ruleset, terrain layout and search. Terrain never
+ * changes during a game, so the same search returns the same field for the
+ * whole game, and a goal (a property, say) is searched once instead of once
+ * per decision. Fields are shared: callers must not modify them.
+ */
+function rememberedField(
+  ruleset: CompiledRuleset,
+  state: GameState,
+  key: string,
+  compute: () => Int32Array,
+): Int32Array {
+  let byTerrain = remembered.get(ruleset);
+  if (byTerrain === undefined) {
+    byTerrain = new WeakMap();
+    remembered.set(ruleset, byTerrain);
+  }
+  let fields = byTerrain.get(state.terrain);
+  if (fields === undefined) {
+    fields = new Map();
+    byTerrain.set(state.terrain, fields);
+  }
+  let field = fields.get(key);
+  if (field === undefined) {
+    field = compute();
+    if (fields.size >= REMEMBER_LIMIT) fields.delete(fields.keys().next().value!);
+    fields.set(key, field);
+  }
+  return field;
+}
+
+/** Movement cost from the nearest of `origins` to every tile, or `FAR`. Shared: do not modify. */
 export function costsFrom(
   ruleset: CompiledRuleset,
   state: GameState,
   moveType: number,
-  origins: Iterable<TileIndex>,
+  origins: readonly TileIndex[],
 ): Int32Array {
-  return terrainDijkstra(ruleset, state, moveType, origins, false);
+  return rememberedField(ruleset, state, `from:${moveType}:${origins.join(',')}`, () =>
+    terrainDijkstra(ruleset, state, moveType, origins, false),
+  );
 }
 
-/** Movement cost from every tile to the nearest of `goals`, or `FAR`. */
+/** Movement cost from every tile to the nearest of `goals`, or `FAR`. Shared: do not modify. */
 export function costsTo(
   ruleset: CompiledRuleset,
   state: GameState,
   moveType: number,
-  goals: Iterable<TileIndex>,
+  goals: readonly TileIndex[],
 ): Int32Array {
-  return terrainDijkstra(ruleset, state, moveType, goals, true);
+  return rememberedField(ruleset, state, `to:${moveType}:${goals.join(',')}`, () =>
+    terrainDijkstra(ruleset, state, moveType, goals, true),
+  );
+}
+
+/**
+ * Movement cost from every tile to the cheapest of `goals`, where reaching goal
+ * `i` adds `extra[i]` on top: the rest of a journey that goes on from there.
+ * `FAR` where no goal can be reached. Computed afresh on every call.
+ */
+export function costsToVia(
+  ruleset: CompiledRuleset,
+  state: GameState,
+  moveType: number,
+  goals: readonly TileIndex[],
+  extra: readonly number[],
+): Int32Array {
+  return terrainDijkstra(ruleset, state, moveType, goals, true, extra);
 }
 
 /** Tiles at a Manhattan distance between `minRange` and `maxRange` from `center`. */
