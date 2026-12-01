@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { compileRuleset, getBuildOptions, getUnitOptions, type GameState } from '../src/index';
+import {
+  compileRuleset,
+  getBuildOptions,
+  getUnitOptions,
+  unitMatches,
+  type GameState,
+} from '../src/index';
 import { apply, at, makeGame, reject, rules, testRuleset, unitAt, withUnit } from './fixtures';
 
 function fullRound(state: GameState): GameState {
@@ -208,6 +214,25 @@ describe('transport', () => {
     const carried = ruleset.units.filter((_unit, type) => apc.carries[type] === 1);
     expect(carried.map((unit) => unit.id)).toEqual(['tank', 'artillery']);
     expect(ruleset.units[ruleset.unitIndex.get('artillery')!]!.tags).toEqual(['heavy']);
+  });
+
+  it('matches compiled units by id, move type, tag and weapon class', () => {
+    const units = testRuleset.units.map((unit) =>
+      unit.id === 'artillery' ? { ...unit, tags: ['heavy'] } : unit,
+    );
+    const ruleset = compileRuleset({ ...testRuleset, units });
+    const named = (selector: string) =>
+      ruleset.units
+        .filter((_unit, type) => unitMatches(ruleset, type, selector))
+        .map((unit) => unit.id);
+    expect(named('apc')).toEqual(['apc']);
+    expect(named('tread')).toEqual(expect.arrayContaining(['artillery', 'apc']));
+    expect(named('heavy')).toEqual(['artillery']);
+    expect(named('indirect')).toEqual(['artillery']);
+    expect(named('direct')).not.toContain('artillery');
+    expect(named('direct')).not.toContain('apc');
+    // Unlike rules data, a selector that names nothing is not an error.
+    expect(named('boat')).toEqual([]);
   });
 
   it('refuses a cargo rule that names no unit', () => {
