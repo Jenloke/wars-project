@@ -88,15 +88,9 @@ export function GameCanvas() {
       });
       markDirty();
     });
-    const unsubscribeReset = session.onReset(() => {
-      playback.stop();
-      const tiles = session.getState().terrain.length;
-      useUiStore.setState({
-        ...IDLE_SELECTION,
-        animating: false,
-        cursor: Math.min(useUiStore.getState().cursor, tiles - 1),
-      });
-    });
+    // The selection and cursor are reset for a new game in session/game.ts,
+    // which hears it even while the canvas is not mounted.
+    const unsubscribeReset = session.onReset(() => playback.stop());
     const unsubscribeEvents = session.onEvents((previous, next, events) => {
       playback.play(previous, next, events, performance.now());
       if (playback.active) useUiStore.setState({ animating: true });
@@ -143,7 +137,10 @@ export function GameCanvas() {
       unsubscribeState();
       unsubscribeReset();
       unsubscribeEvents();
+      // Leaving for the main menu mid-animation must not leave input blocked
+      // and the computer waiting for an animation that will never finish.
       playback.stop();
+      useUiStore.setState({ animating: false });
     };
   }, []);
 

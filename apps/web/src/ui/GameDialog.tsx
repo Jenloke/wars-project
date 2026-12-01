@@ -50,8 +50,9 @@ export function GameDialog({ mode }: GameDialogProps) {
   const refresh = () => setSlots(saveStore.list());
   const report = (tone: Status['tone'], text: string) => setStatus({ tone, text });
 
-  const replaceGame = (game: RestoredGame) => {
-    if (!confirmReplace()) return;
+  /** Puts `game` in play, from a slot or (with no `slot`) a file. */
+  const replaceGame = (game: RestoredGame, slot?: SlotId) => {
+    if (!confirmReplace(slot)) return;
     session.load(game);
     close();
   };
@@ -82,7 +83,7 @@ export function GameDialog({ mode }: GameDialogProps) {
       report('error', `${SLOT_LABELS[slot]} could not be loaded. ${errorMessage(error)}`);
       return;
     }
-    replaceGame(game);
+    replaceGame(game, slot);
   };
 
   const remove = (slot: SlotId) => {

@@ -9,6 +9,7 @@ export const ICON_NAMES = [
   'capture',
   'close',
   'computer',
+  'continue',
   'day',
   'defence',
   'delete',
