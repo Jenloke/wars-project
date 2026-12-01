@@ -225,7 +225,9 @@ export function turnsAboard(ruleset: CompiledRuleset, carrier: Unit, ride: Int32
  * Drops the carrier's cargo where it should get off this turn, after moving it if
  * that helps: each unit is set down beside the tile where it gets to its goal
  * soonest, and only if riding on would not get it there sooner. Cargo with no
- * journey planned gets off wherever it safely can. Null if nothing should get off.
+ * journey planned gets off wherever it safely can. The drop must be worth more
+ * than what the carrier and the dropped units stand to lose where they end up.
+ * Null if nothing should get off.
  */
 export function findUnload(
   board: Board,
@@ -289,7 +291,7 @@ export function findUnload(
       dangerAt(board, { ...carrier, cargo: left }, tile, carrier.hp);
     if (best === null || score > best.score) best = { tile, drops, score };
   }
-  if (best === null) return null;
+  if (best === null || best.score <= 0) return null;
   return {
     type: 'Unload',
     unit: carrier.id,

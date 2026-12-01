@@ -1,6 +1,9 @@
 import type { Action, GameState } from '@tactics/engine';
 import { describe, expect, it } from 'vitest';
+import { readBoard } from '../src/board';
 import { chooseAction } from '../src/chooseAction';
+import { makePlan } from '../src/plan';
+import { DEFAULT_PROFILE } from '../src/profile';
 import { apply, at, destination, makeGame, playTurn, rules, unitAt } from './fixtures';
 
 /** Plays the AI's turn, then lets the other side pass. */
@@ -86,6 +89,35 @@ describe('transports', () => {
     expect(kinds(actions)).toEqual(expect.arrayContaining(['Load', 'Unload']));
     // On foot it would be at x = 3; the ride takes it most of the way.
     expect(after.units[infantry]!.pos).toBeGreaterThan(at(state, 6, 0));
+  });
+
+  it('carries no capturer to property enemies could fire on', () => {
+    const state = makeGame(
+      ['..~~~~..C', '..~~~~...'],
+      [
+        { x: 0, y: 0, type: 'infantry', owner: 0 },
+        { x: 1, y: 0, type: 'transportCopter', owner: 0 },
+        { x: 8, y: 1, type: 'tank', owner: 1 },
+      ],
+    );
+    expect(makePlan(readBoard(rules, state, DEFAULT_PROFILE)).rides.size).toBe(0);
+  });
+
+  it('keeps its cargo aboard when setting it down would cost more than it gains', () => {
+    // The city is safe for infantry, but the fighter would down the copter that lands
+    // beside it to drop them off.
+    const state = makeGame(
+      ['..~~~.C', '~~~~~~~'],
+      [
+        { x: 0, y: 0, type: 'infantry', owner: 0 },
+        { x: 1, y: 0, type: 'transportCopter', owner: 0 },
+        { x: 3, y: 1, type: 'fighter', owner: 1 },
+      ],
+    );
+    const infantry = unitAt(state, 0, 0).id;
+    const board = chooseAction(rules, state);
+    expect(board).toMatchObject({ type: 'Load', unit: infantry });
+    expect(chooseAction(rules, apply(state, board)).type).not.toBe('Unload');
   });
 
   it('walks when a ride would save no time', () => {

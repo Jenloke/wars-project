@@ -10,6 +10,7 @@ import {
   UNREACHABLE,
   maxRangeOf,
   unitCost,
+  weaponBaseDamage,
   type CompiledRuleset,
   type GameState,
   type MoveField,
@@ -207,6 +208,18 @@ export function expectedDamage(
   );
   const average = (low + high) / 2;
   return average < defenderHp ? average : defenderHp;
+}
+
+/** True if some enemy that could fire on `tile` next turn can hurt a unit of `unitType`. */
+export function underFire(board: Board, tile: TileIndex, unitType: number): boolean {
+  const list = board.attackers[tile];
+  if (list === undefined) return false;
+  return list.some((id) => {
+    const enemy = board.state.units[id];
+    if (enemy === undefined) return false;
+    const damage = weaponBaseDamage(board.ruleset, enemy.type, enemy.ammo, unitType);
+    return damage !== NO_DAMAGE && damage > 0;
+  });
 }
 
 /**

@@ -7,7 +7,7 @@ import {
   type Unit,
   type UnitId,
 } from '@tactics/engine';
-import { unitValue, type Board } from './board';
+import { underFire, unitValue, type Board } from './board';
 import { costsFrom, costsTo, FAR } from './distance';
 import { runningDry } from './fuel';
 import { fightGoal, marchGoal, type GoalCache } from './goals';
@@ -198,7 +198,8 @@ function priorityOf(board: Board, tile: TileIndex): number {
  *
  * A capturer with a long walk, or none at all (a city across the sea), may ride
  * in a transport that has room, if that gets it there sooner; a unit aboard goes
- * on with its transport.
+ * on with its transport. Rides only go to property no enemy that could hurt the
+ * capturer can fire on.
  */
 function assignCaptures(
   board: Board,
@@ -214,6 +215,7 @@ function assignCaptures(
     const def = ruleset.units[unit.type]!;
     if (unit.pos === NO_TILE) {
       for (const tile of targets) {
+        if (underFire(board, tile, unit.type)) continue;
         const ride = rideOn(board, unit, costsTo(ruleset, state, def.moveType, [tile]));
         if (ride === null) continue;
         pairs.push({ unit: unit.id, tile, key: ride.turns - priorityOf(board, tile), ride });
@@ -233,7 +235,9 @@ function assignCaptures(
       const priority = priorityOf(board, tile);
       if (cost < FAR) pairs.push({ unit: unit.id, tile, key: cost / pace - priority, ride: null });
       const walking = walkTurns(ruleset, unit.type, cost);
+      // A capturer set down under enemy guns is lost before it can finish.
       if (carriers.length === 0 || walking <= profile.minRideTurns) continue;
+      if (underFire(board, tile, unit.type)) continue;
       const walk = costsTo(ruleset, state, def.moveType, [tile]);
       const ride = fastestRide(board, unit, walk, carriers, room);
       if (ride !== null && ride.turns + profile.rideMargin <= walking) {
@@ -292,7 +296,7 @@ function assignFightRides(
     const walking = walkTurns(ruleset, unit.type, walk[unit.pos]!);
     if (carriers.length === 0 || walking <= profile.minRideTurns) continue;
     const ride = fastestRide(board, unit, walk, carriers, room);
-    if (ride === null || ride.turns + profile.rideMargin > walking) continue;
+    if (ride === null || ride.turns + profile.fightRideMargin > walking) continue;
     const saved = Math.min(walking, profile.rideHorizon) - ride.turns;
     wanted.push({ ride, saving: saved * unitValue(ruleset, board.state, unit) });
   }

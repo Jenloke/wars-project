@@ -114,6 +114,8 @@ export interface AiProfile {
   readonly minRideTurns: number;
   /** Turns a ride must save over walking to be worth arranging. */
   readonly rideMargin: number;
+  /** Turns a ride toward a fight must save, more than a capturer's ride since it heads into danger. */
+  readonly fightRideMargin: number;
   /** Most turns a ride is counted as saving, so a unit that could never walk there is not valued without limit. */
   readonly rideHorizon: number;
 
@@ -200,6 +202,7 @@ export const DEFAULT_PROFILE: AiProfile = {
 
   minRideTurns: 2,
   rideMargin: 1,
+  fightRideMargin: 2,
   rideHorizon: 8,
 
   budgetShare: 1.5,
