@@ -1,8 +1,14 @@
+import { profileFor } from '@tactics/ai';
 import { readSave, ruleset as rawRuleset, twinFords } from '@tactics/content';
 import { compileRuleset, type ControllerKind, type GameState } from '@tactics/engine';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiController } from '../src/session/aiController';
-import { GameSession, newGameRecord, type ControllerFactory } from '../src/session/gameSession';
+import {
+  defaultControllers,
+  GameSession,
+  newGameRecord,
+  type ControllerFactory,
+} from '../src/session/gameSession';
 import { LocalController } from '../src/session/localController';
 
 const ruleset = compileRuleset(rawRuleset);
@@ -11,8 +17,10 @@ const ruleset = compileRuleset(rawRuleset);
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** Computer seats that move without pausing, so tests run at full speed. */
-const instant: ControllerFactory = (kind) =>
-  kind === 'ai' ? new AiController({ delayMs: 0, ready: nextTask }) : new LocalController();
+const instant: ControllerFactory = (player) =>
+  player.controller === 'ai'
+    ? new AiController({ delayMs: 0, ready: nextTask })
+    : new LocalController();
 
 function startSession(seats: readonly ControllerKind[], seed = 5): GameSession {
   return new GameSession(ruleset, newGameRecord(ruleset, twinFords, seed, seats), instant);
@@ -61,6 +69,23 @@ describe('GameSession with computer players', () => {
     ]);
     const names = game.state.players.map((player) => ruleset.commanders[player.commander]!.name);
     expect(names).toEqual(['Orla Teague', 'Pip Harrow']);
+  });
+
+  it('records the playstyle of computer seats only', () => {
+    const game = newGameRecord(ruleset, twinFords, 1, ['local', 'ai'], [], ['air', 'sea']);
+    expect(game.setup.players).toEqual([
+      { controller: 'local' },
+      { controller: 'ai', aiStyle: 'sea' },
+    ]);
+  });
+
+  it('gives each computer seat the profile of its playstyle', () => {
+    const computer = defaultControllers({ controller: 'ai', aiStyle: 'defensive' }, 1);
+    expect(computer).toBeInstanceOf(AiController);
+    expect((computer as AiController).profile).toBe(profileFor('defensive'));
+    const unstyled = defaultControllers({ controller: 'ai' }, 1) as AiController;
+    expect(unstyled.profile).toBe(profileFor(undefined));
+    expect(defaultControllers({ controller: 'local' }, 0)).toBeInstanceOf(LocalController);
   });
 
   it('plays the computer turn after the local player ends theirs', async () => {
@@ -130,8 +155,8 @@ describe('AiController', () => {
   });
 
   it('moves without pausing, but lets the page run between moves, while unwatched', async () => {
-    const unwatched: ControllerFactory = (kind) =>
-      kind === 'ai'
+    const unwatched: ControllerFactory = (player) =>
+      player.controller === 'ai'
         ? new AiController({ delayMs: 60_000, watched: () => false })
         : new LocalController();
     const session = new GameSession(

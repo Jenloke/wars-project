@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { openGameDialog, openMainMenu, openNewGameDialog } from '../input/interaction';
 import { armiesOf } from '../session/armies';
 import { ruleset, session } from '../session/game';
+import { styleName } from '../session/playstyles';
 import { useUiStore } from '../store/uiStore';
 import { armyStyle } from './armyStyle';
 import { unitsLostToFuel } from './fuelLosses';
@@ -43,6 +44,8 @@ export function TurnBanner() {
   }, []);
   if (state.status.kind !== 'playing') return null;
   const army = armiesOf(ruleset, state)[state.activePlayer]!;
+  const computer = state.players[state.activePlayer]!.controller === 'ai';
+  const style = computer ? styleName(session.setup.players[state.activePlayer]?.aiStyle) : null;
   return (
     <div
       key={`${state.day}-${state.activePlayer}`}
@@ -58,8 +61,11 @@ export function TurnBanner() {
             Day {state.day}
           </span>
           <strong>{army.name}</strong>
-          {state.players[state.activePlayer]!.controller === 'ai' && (
-            <Icon name="computer" label="Computer" />
+          {style !== null && (
+            <span className="turn-banner-style">
+              <Icon name="computer" label="Computer" />
+              {style}
+            </span>
           )}
         </span>
         {lost.length > 0 && (

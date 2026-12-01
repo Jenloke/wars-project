@@ -12,6 +12,7 @@
  * - `pickup`: a transport going to pick up a passenger.
  * - `ferry`: a transport taking its cargo to where it should get off.
  * - `standby`: a transport with no passenger, staying near units it could carry.
+ * - `guard`: wait beside our HQ and buildings for the enemy to come (defending profiles).
  */
 export type Role =
   | 'capture'
@@ -24,7 +25,8 @@ export type Role =
   | 'board'
   | 'pickup'
   | 'ferry'
-  | 'standby';
+  | 'standby'
+  | 'guard';
 
 /**
  * Tuning for the computer opponent. These are play-style heuristics, not game
@@ -85,6 +87,13 @@ export interface AiProfile {
   /** Turns of walking counted against a property enemies could fire on next turn. */
   readonly contestedPriority: number;
 
+  /**
+   * Tiles from our nearest property within which an enemy is worth going after.
+   * Beyond it, units wait around our buildings instead of marching on the enemy.
+   * `Infinity` to go anywhere.
+   */
+  readonly defendRadius: number;
+
   /** HP pips at or below which a unit goes back to repair. */
   readonly retreatPips: number;
   /** Share of fuel at or below which a unit goes back to resupply. */
@@ -135,6 +144,20 @@ export interface AiProfile {
    * `direct` or `indirect`), the share of the armed army's value it should have.
    */
   readonly mix: Readonly<Record<string, number>>;
+  /**
+   * How much the AI likes each class of unit, per unit selector: a multiplier on
+   * what a unit of that class is worth in a fight when deciding what to buy, and on
+   * the worth of capturing a building that makes such units. Classes it does not
+   * name count 1, and a unit in several named classes takes the product.
+   */
+  readonly bias: Readonly<Record<string, number>>;
+  /**
+   * Taste for expensive units (above 0) or cheap ones (below 0): a unit's worth in
+   * a fight is scaled by its price over a typical unit's, to this power.
+   */
+  readonly costBias: number;
+  /** Taste for fast units: worth scales by move points over a typical unit's, to this power. */
+  readonly speedBias: number;
   /** Worth of a unit, as a share of its price, per share of the army its class is short of. */
   readonly mixWeight: number;
   /** Armed units the army must have before its mix counts. */
@@ -180,6 +203,7 @@ export const DEFAULT_PROFILE: AiProfile = {
     pickup: 0.4,
     ferry: 0.5,
     standby: 0.2,
+    guard: 0.3,
   },
   danger: {
     capture: 0.6,
@@ -193,6 +217,7 @@ export const DEFAULT_PROFILE: AiProfile = {
     pickup: 1,
     ferry: 1,
     standby: 1.2,
+    guard: 1,
   },
   minCaution: 0.5,
   maxCaution: 1.5,
@@ -220,6 +245,8 @@ export const DEFAULT_PROFILE: AiProfile = {
   enemyPropertyPriority: 0.5,
   contestedPriority: 1,
 
+  defendRadius: Infinity,
+
   retreatPips: 3,
   lowFuel: 0.2,
   fuelReserve: 5,
@@ -242,6 +269,9 @@ export const DEFAULT_PROFILE: AiProfile = {
   saveTurns: 2,
   saveDiscount: 0.8,
   mix: { indirect: 0.2 },
+  bias: {},
+  costBias: 0,
+  speedBias: 0,
   mixWeight: 4,
   mixFrom: 4,
   maxCapturers: 6,

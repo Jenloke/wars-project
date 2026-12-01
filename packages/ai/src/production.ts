@@ -19,6 +19,7 @@ import { costsFrom, costsTo, FAR, tilesInRange } from './distance';
 import { refuelField } from './fuel';
 import { fightGoal, type GoalCache } from './goals';
 import { needsSupply, propertyValue, type Plan } from './plan';
+import { classBias, unitPreference, type Typical } from './preference';
 import { isCarrier, paceOf, rideField } from './transport';
 
 /** One enemy unit (or, before any exist, one expected kind) to build against. */
@@ -264,7 +265,37 @@ interface Muster {
    * that type on the map and our bases that build it.
    */
   readonly capturerOrigins: ReadonlyMap<number, readonly TileIndex[]>;
+  /** The armed units this map can build, on average, for the profile's taste in units. */
+  readonly typical: Typical;
   readonly goals: GoalCache;
+}
+
+/**
+ * The average price and move points of the armed units some property on the map
+ * builds, and the profile's liking for its favourite armed unit we can build now.
+ */
+function typicalUnit(board: Board): Typical {
+  const { ruleset, state, profile, me } = board;
+  let count = 0;
+  let cost = 0;
+  let movePoints = 0;
+  for (const unitType of buildableOnMap(board)) {
+    const def = ruleset.units[unitType]!;
+    if (def.maxRange === 0) continue;
+    count++;
+    cost += def.cost;
+    movePoints += def.movePoints;
+  }
+  let bestBias = 0;
+  for (let tile = 0; tile < state.owner.length; tile++) {
+    if (state.owner[tile] !== me) continue;
+    for (const unitType of ruleset.terrain[state.terrain[tile]!]!.builds) {
+      if (ruleset.units[unitType]!.maxRange === 0) continue;
+      bestBias = Math.max(bestBias, classBias(ruleset, profile, unitType));
+    }
+  }
+  if (count === 0) return { cost: 0, movePoints: 0, bestBias };
+  return { cost: cost / count, movePoints: movePoints / count, bestBias };
 }
 
 function muster(board: Board): Muster {
@@ -320,6 +351,7 @@ function muster(board: Board): Muster {
     supplyUnits,
     carriers: board.mine.filter((unit) => isCarrier(ruleset, unit.type)),
     capturerOrigins,
+    typical: typicalUnit(board),
     goals: new Map(),
   };
 }
@@ -511,7 +543,8 @@ function shareNeeds(menus: readonly (readonly Purchase[])[]): Purchase[][] {
 
 /**
  * What each unit buildable on `at` is worth there: what it should take off the
- * enemy over its life, the captures, rides and refills the army needs it for, and
+ * enemy over its life (scaled by the profile's taste for its class, price and
+ * speed), the captures, rides and refills the army needs it for, and
  * a bonus toward the profile's mix, less what it stands to lose to enemies that
  * can hit its base before it can move, and a penalty for types the army already
  * has many of. Funds kept in the bank count for something, but less than a unit that
@@ -528,7 +561,8 @@ function purchasesAt(board: Board, plan: Plan, muster: Muster, at: TileIndex): P
     const def = ruleset.units[unitType]!;
     let worth = 0;
     if (def.maxRange > 0 && reachesFight(board, unitType, at, fields)) {
-      worth += lifetimeValue(board, unitType, muster.opponents) ?? 0;
+      const lifetime = lifetimeValue(board, unitType, muster.opponents) ?? 0;
+      worth += lifetime * unitPreference(ruleset, profile, unitType, muster.typical);
       worth += mixBonus(board, muster, unitType, cost);
     }
     const capture = def.canCapture ? captureNeed(board, plan, muster, unitType, at) : 0;

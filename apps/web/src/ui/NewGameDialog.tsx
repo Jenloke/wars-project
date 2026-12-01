@@ -4,6 +4,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { closeDialog } from '../input/interaction';
 import { armiesFor, portraitOf } from '../session/armies';
 import {
+  DEFAULT_STYLE_CHOICE,
+  resolveStyle,
+  STYLE_CHOICES,
+  SURPRISE_STYLE,
+} from '../session/playstyles';
+import {
   COMMANDER_CHOICES,
   DEFAULT_SEATS,
   defaultCommanders,
@@ -42,6 +48,20 @@ function initialSeats(playerCount: number): Seat[] {
   });
 }
 
+/** Playstyle choices for a map: the current game's when they fit, else the default for each. */
+function initialStyles(playerCount: number): string[] {
+  const current = session.setup.players;
+  const known = (id: string | undefined) => STYLE_CHOICES.some((choice) => choice.id === id);
+  return Array.from({ length: playerCount }, (_unused, i) => {
+    const style = current.length === playerCount ? current[i]?.aiStyle : undefined;
+    return known(style) ? style! : DEFAULT_STYLE_CHOICE;
+  });
+}
+
+function choiceOf(id: string) {
+  return STYLE_CHOICES.find((choice) => choice.id === id) ?? STYLE_CHOICES[0]!;
+}
+
 /** Commanders for a map: the current game's when they fit, else a different one per side. */
 function initialCommanders(playerCount: number): string[] {
   const current = session.setup.players.map((player) => player.commander ?? SHAREABLE);
@@ -53,18 +73,23 @@ function initialCommanders(playerCount: number): string[] {
   return fits ? current : defaultCommanders(playerCount);
 }
 
-function describeSeats(seats: readonly Seat[]): string {
+function describeSeats(seats: readonly Seat[], styles: readonly string[]): string {
   const people = seats.filter((seat) => seat === 'local').length;
   if (people === 0) return 'The computer plays every side. Sit back and watch.';
   if (people === seats.length) return 'Everyone takes turns on this device.';
-  if (people === 1) return 'You against the computer.';
-  return `${people} people on this device against the computer.`;
+  const computers = seats.flatMap((seat, i) => (seat === 'ai' ? [styles[i]!] : []));
+  const style =
+    computers.length === 1 && computers[0] !== SURPRISE_STYLE
+      ? `, playing ${choiceOf(computers[0]!).name.toLowerCase()}`
+      : '';
+  if (people === 1) return `You against the computer${style}.`;
+  return `${people} people on this device against the computer${style}.`;
 }
 
 /**
- * Sets up a new game: the map, who plays each side, and the commander leading
- * it. A side's army and colours follow its commander. A native modal
- * `<dialog>`, like the save dialog.
+ * Sets up a new game: the map, who plays each side (and, for the computer, in
+ * which playstyle), and the commander leading it. A side's army and colours
+ * follow its commander. A native modal `<dialog>`, like the save dialog.
  */
 export function NewGameDialog() {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -77,6 +102,7 @@ export function NewGameDialog() {
   const [commanders, setCommanders] = useState<string[]>(() =>
     initialCommanders(map.players.length),
   );
+  const [styles, setStyles] = useState<string[]>(() => initialStyles(map.players.length));
   const [editing, setEditing] = useState(0);
   const armies = armiesFor(ruleset, commanders.map(commanderIndex));
   const editingArmy = armies[editing]!;
@@ -93,11 +119,16 @@ export function NewGameDialog() {
     setMapId(id);
     setSeats(initialSeats(count));
     setCommanders(initialCommanders(count));
+    setStyles(initialStyles(count));
     setEditing(0);
   };
 
   const chooseSeat = (index: number, seat: Seat) => {
     setSeats((current) => current.map((value, i) => (i === index ? seat : value)));
+  };
+
+  const chooseStyle = (index: number, style: string) => {
+    setStyles((current) => current.map((value, i) => (i === index ? style : value)));
   };
 
   const chooseCommander = (id: string) => {
@@ -117,7 +148,12 @@ export function NewGameDialog() {
   const start = (event: FormEvent) => {
     event.preventDefault();
     if (!confirmReplace()) return;
-    startNewGame(seats, mapId, commanders);
+    startNewGame(
+      seats,
+      mapId,
+      commanders,
+      styles.map((choice) => resolveStyle(choice)),
+    );
     close();
   };
 
@@ -153,6 +189,8 @@ export function NewGameDialog() {
             {seats.map((seat, index) => {
               const army = armies[index]!;
               const labelId = `seat-${index}-name`;
+              const styleId = `seat-${index}-style`;
+              const style = choiceOf(styles[index]!);
               return (
                 <div
                   key={index}
@@ -193,6 +231,26 @@ export function NewGameDialog() {
                       </label>
                     ))}
                   </div>
+                  {seat === 'ai' && (
+                    <div className="seat-style">
+                      <label htmlFor={styleId}>Playstyle</label>
+                      <select
+                        id={styleId}
+                        value={style.id}
+                        aria-describedby={`${styleId}-summary`}
+                        onChange={(event) => chooseStyle(index, event.currentTarget.value)}
+                      >
+                        {STYLE_CHOICES.map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span id={`${styleId}-summary`} className="seat-style-summary muted">
+                        {style.summary}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -237,7 +295,7 @@ export function NewGameDialog() {
           </section>
 
           <p className="dialog-status" role="status">
-            {describeSeats(seats)}
+            {describeSeats(seats, styles)}
           </p>
         </div>
 

@@ -51,6 +51,15 @@ function addPowerFlag(save: SaveDocument): SaveDocument {
 }
 
 /**
+ * Format 4 lets each seat of the setup name the playstyle of the computer
+ * playing it. Saves from before name none, so their computer seats play the
+ * default style; nothing in them changes.
+ */
+function allowPlaystyles(save: SaveDocument): SaveDocument {
+  return { ...save, version: 4 };
+}
+
+/**
  * Upgrade steps, keyed by the version they upgrade *from*. To change the format:
  *
  *   1. bump `SAVE_VERSION` to N + 1,
@@ -62,6 +71,7 @@ function addPowerFlag(save: SaveDocument): SaveDocument {
 export const SAVE_MIGRATIONS: SaveMigrations = {
   1: addDivedFlag,
   2: addPowerFlag,
+  3: allowPlaystyles,
 };
 
 /**

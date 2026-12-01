@@ -4,6 +4,7 @@ import { activatePower, endTurn, openGameDialog, openMainMenu, zoomBy } from '..
 import { MAX_ZOOM, MIN_ZOOM } from '../render/camera';
 import { armiesOf, type Army } from '../session/armies';
 import { ruleset, session } from '../session/game';
+import { styleName } from '../session/playstyles';
 import { useUiStore, type Mode } from '../store/uiStore';
 import { armyStyle } from './armyStyle';
 import { useGameState } from './hooks';
@@ -58,6 +59,9 @@ function SideRow({ state, army, canOrder }: SideRowProps) {
   const active = army.seat === state.activePlayer;
   const stats = sideStats(ruleset, state, army.seat);
   const classes = ['side', active && 'active', !side.alive && 'out'].filter(Boolean).join(' ');
+  const style =
+    side.controller === 'ai' ? styleName(session.setup.players[army.seat]?.aiStyle) : null;
+  const who = `${army.name}, ${army.commanderName}`;
   return (
     <tr
       className={classes}
@@ -65,15 +69,18 @@ function SideRow({ state, army, canOrder }: SideRowProps) {
       aria-current={active ? 'true' : undefined}
       title={side.alive ? undefined : `${army.name} has been defeated`}
     >
-      <th scope="row" title={`${army.name}, ${army.commanderName}`}>
+      <th scope="row" title={style === null ? who : `${who}, computer playing ${style}`}>
         <span className="side-who">
           <Portrait sprite={army.portrait} ramp={army.ramp} size={30} />
           <span className="side-names">
             <span className="side-army">
               {army.name}
-              {side.controller === 'ai' && <Icon name="computer" label="Computer" />}
+              {style !== null && <Icon name="computer" label={`Computer, ${style}`} />}
             </span>
-            <span className="side-commander">{army.commanderName}</span>
+            <span className="side-commander">
+              {army.commanderName}
+              {style !== null && ` · ${style}`}
+            </span>
           </span>
         </span>
       </th>

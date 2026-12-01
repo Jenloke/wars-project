@@ -1,3 +1,4 @@
+import { profileFor } from '@tactics/ai';
 import {
   applyAction,
   createGame,
@@ -25,21 +26,25 @@ export type EventListener = (
   events: readonly GameEvent[],
 ) => void;
 
-/** Creates the controller for one seat of a game. */
-export type ControllerFactory = (kind: ControllerKind, seat: PlayerIndex) => PlayerController;
+/** Creates the controller for one seat of a game, from how that seat was set up. */
+export type ControllerFactory = (player: PlayerSetup, seat: PlayerIndex) => PlayerController;
 
 /**
- * Computer seats get an AI; everything else is played on this device. Remote
- * seats arrive with network play and fall back to local play until then.
+ * Computer seats get an AI that plays their playstyle; everything else is played
+ * on this device. Remote seats arrive with network play and fall back to local
+ * play until then.
  */
-export const defaultControllers: ControllerFactory = (kind) =>
-  kind === 'ai' ? new AiController() : new LocalController();
+export const defaultControllers: ControllerFactory = (player) =>
+  player.controller === 'ai'
+    ? new AiController({ profile: profileFor(player.aiStyle) })
+    : new LocalController();
 
 /**
  * A fresh game on `map`, ready to hand to `GameSession`. `seats` says who plays
  * each player slot; slots it does not cover are played on this device.
  * `commanders` names each slot's commander by ID; slots it does not cover get
- * the ruleset's default commander.
+ * the ruleset's default commander. `styles` names the playstyle of each
+ * computer slot; computer slots it does not cover play the default style.
  */
 export function newGameRecord(
   ruleset: CompiledRuleset,
@@ -47,13 +52,18 @@ export function newGameRecord(
   seed: number,
   seats: readonly ControllerKind[] = [],
   commanders: readonly string[] = [],
+  styles: readonly (string | undefined)[] = [],
 ): RestoredGame {
   const setup: GameSetup = {
     seed: seed >>> 0,
     players: map.players.map((_slot, i): PlayerSetup => {
       const controller = seats[i] ?? 'local';
+      const player: { -readonly [K in keyof PlayerSetup]: PlayerSetup[K] } = { controller };
       const commander = commanders[i];
-      return commander === undefined ? { controller } : { controller, commander };
+      if (commander !== undefined) player.commander = commander;
+      const aiStyle = controller === 'ai' ? styles[i] : undefined;
+      if (aiStyle !== undefined) player.aiStyle = aiStyle;
+      return player;
     }),
   };
   const initial = createGame(ruleset, map, setup);
@@ -155,7 +165,7 @@ export class GameSession {
   private start(game: RestoredGame): void {
     this.actions = game.actions.slice();
     this.controllers = game.setup.players.map((player, seat) =>
-      this.createController(player.controller, seat),
+      this.createController(player, seat),
     );
     void this.run(this.generation);
   }

@@ -1,4 +1,4 @@
-import { chooseAction } from '@tactics/ai';
+import { chooseAction, DEFAULT_PROFILE, type AiProfile } from '@tactics/ai';
 import type { Action, CompiledRuleset, GameState, PlayerController } from '@tactics/engine';
 
 /** Pause before each computer action, so a watching player can follow the moves. */
@@ -18,6 +18,8 @@ export interface AiControllerOptions {
    * page is in a background tab. Defaults to always watched.
    */
   readonly watched?: () => boolean;
+  /** How it plays: the profile of its playstyle. Defaults to the balanced one. */
+  readonly profile?: AiProfile;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -46,10 +48,14 @@ function nextTask(): Promise<void> {
  */
 export class AiController implements PlayerController {
   readonly kind = 'ai';
+  /** How it plays. */
+  readonly profile: AiProfile;
   /** Set when the engine refused our last action; the next request ends the turn. */
   private refused = false;
 
-  constructor(private readonly options: AiControllerOptions = {}) {}
+  constructor(private readonly options: AiControllerOptions = {}) {
+    this.profile = options.profile ?? DEFAULT_PROFILE;
+  }
 
   async requestAction(state: GameState, ruleset: CompiledRuleset): Promise<Action> {
     const { ready, delayMs = THINK_MS, watched } = this.options;
@@ -66,7 +72,7 @@ export class AiController implements PlayerController {
       this.refused = false;
       return { type: 'EndTurn' };
     }
-    return chooseAction(ruleset, state);
+    return chooseAction(ruleset, state, this.profile);
   }
 
   onRejected(error: string): void {

@@ -116,6 +116,12 @@ describe('save migrations', () => {
     );
   });
 
+  it('keeps a format 3 save as it was, its computer seats naming no playstyle', () => {
+    const setup = { seed: 1, players: [{ controller: 'local' }, { controller: 'ai' }] };
+    const save = { format: SAVE_FORMAT, version: 3, setup, state: {}, actions: [] };
+    expect(migrateSave(save, SAVE_MIGRATIONS, 4)).toEqual({ ...save, version: 4 });
+  });
+
   it('has an upgrade step for every version below the current one', () => {
     const current = { format: SAVE_FORMAT, version: SAVE_VERSION };
     expect(migrateSave(current)).toBe(current);

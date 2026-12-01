@@ -23,6 +23,7 @@ import { mapSchema } from './schemas';
 const MAX_PATH_LENGTH = 64;
 const MAX_DROPS = 8;
 const MAX_ACTIONS = 200_000;
+const MAX_ID_LENGTH = 64;
 
 const tile = z.number().int().nonnegative();
 const unitId = z.number().int().nonnegative();
@@ -79,6 +80,8 @@ const setupSchema = z.object({
       z.object({
         controller: z.enum(['local', 'ai', 'remote']),
         commander: z.string().min(1).optional(),
+        // The computer's playstyle. An ID this build does not know plays the default.
+        aiStyle: z.string().min(1).max(MAX_ID_LENGTH).optional(),
       }),
     )
     .min(2)

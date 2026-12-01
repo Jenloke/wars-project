@@ -18,9 +18,13 @@ const compiled = compileRuleset(ruleset);
 const SAVED_AT = '2026-11-12T09:30:00.000Z';
 const tileAt = (x: number, y: number) => y * twinFords.width + x;
 
+const HOT_SEAT: GameSetup = {
+  seed: 7,
+  players: [{ controller: 'local' }, { controller: 'local' }],
+};
+
 /** Opening turns on Twin Fords: both sides build, then player 1 starts a capture. */
-function openingGame(): GameRecord {
-  const setup: GameSetup = { seed: 7, players: [{ controller: 'local' }, { controller: 'local' }] };
+function openingGame(setup: GameSetup = HOT_SEAT): GameRecord {
   const infantry = compiled.unitIndex.get('infantry')!;
   const actions: Action[] = [
     { type: 'Build', at: tileAt(2, 1), unitType: infantry },
@@ -83,6 +87,23 @@ describe('readSave', () => {
     // Meters charged under the phase 3 rule replay to the same values.
     expect(restored.state.players).toEqual(
       saveV1.state.players.map((player) => ({ ...player, powerActive: false })),
+    );
+  });
+
+  it('keeps the playstyle each computer seat was set up with', () => {
+    const setup: GameSetup = {
+      seed: 7,
+      players: [{ controller: 'local' }, { controller: 'ai', aiStyle: 'aggressive' }],
+    };
+    const restored = readSave(saveText(openingGame(setup)), compiled);
+    expect(restored.setup).toEqual(setup);
+    expectRejected(
+      edited((save) => ({
+        ...save,
+        setup: { seed: 7, players: [{ controller: 'local' }, { controller: 'ai', aiStyle: '' }] },
+      })),
+      'malformed',
+      /setup\.players\.1\.aiStyle/,
     );
   });
 

@@ -57,8 +57,10 @@ packages/
       transport.ts           # rides: where to meet, how long, where to unload
       fuel.ts                # how far home to refuel, when to turn back
       production.ts          # what to buy across all buildings, and when to save
+      preference.ts          # a profile's taste: unit classes, price, speed
       distance.ts            # terrain-only Dijkstra fields, kept per game
       profile.ts             # tuning weights (DEFAULT_PROFILE)
+      styles.ts              # playstyles: named profiles for computer sides
     test/
   content/                   # data + zod schemas. Depends on engine types only.
     src/
@@ -87,7 +89,7 @@ apps/
       render/                # camera, sprite cache, terrain layer, autotile, units, overlays, tweens
       input/                 # pointer + keyboard -> UI intents
       store/                 # zustand: UI state only
-      session/               # GameSession: game record + action loop; controllers; armies
+      session/               # GameSession: game record + action loop; controllers; armies; playstyles
       saves/                 # local storage slots, autosave, file export/import
       ui/                    # React DOM: main menu, map menus, panels, HUD, dialogs
       App.tsx  main.tsx
@@ -544,7 +546,7 @@ interface SaveData {
   rulesetId: string; // a log only replays under the rules it was played with
   savedAt: string; // ISO time, supplied by the app (the engine has no clock)
   map: MapData; // embedded, so imported and edited maps load anywhere
-  setup: GameSetup; // seed + per-seat controller and commander
+  setup: GameSetup; // seed + per-seat controller, commander and computer playstyle
   actions: Action[];
   state: GameState; // snapshot after the last action
 }
@@ -562,6 +564,9 @@ interface SaveData {
   step adds `dived: false` after the existing keys, so the migrated snapshot still matches
   a replay byte for byte. Format 3 (phase 5) gave every player `powerActive` and moved the
   state to schema 3; the 2 -> 3 step adds `powerActive: false` last, as new players have it.
+  Format 4 lets each seat of the setup name its computer playstyle (`aiStyle`); older saves
+  name none, so the 3 -> 4 step changes nothing but the version and their computer seats
+  play the default style.
   A real format 1 save from the phase 3 build is kept as a test fixture and must keep
   loading, through both steps, with its meters at the values it was saved with. New units and terrain were appended and no existing
   matchup changed, so phase 3 logs replay to the same game and the ruleset ID is still
@@ -722,6 +727,45 @@ same state it always returns the same action (ties break by unit id and tile).
 never what a log replays to, so it needs no ruleset id bump. Difficulty levels can be
 other profiles.
 
+**Playstyles** (`styles.ts`): each computer side plays one, recorded in the game's setup
+(`PlayerSetup.aiStyle`) so a loaded game is played the same way. A style is the default
+profile with a few weights changed, so every style still captures, fights, ferries and
+supplies; it changes what the AI favours:
+
+| Style         | What changes                                                                     |
+| ------------- | -------------------------------------------------------------------------------- |
+| Balanced      | Nothing: the default profile.                                                    |
+| Aggressive    | Less caution, riskier trades, more weight on the enemy HQ and property.          |
+| Defensive     | Fights only near its own property, else waits by its buildings; guns, cover.     |
+| Income        | Up to twelve capturers, captures valued higher, more and readier transports.     |
+| Saving        | Saves up to four turns; likes dear units and keeps funds over weak buys.         |
+| Swarm         | Never saves; likes cheap units and spends almost everything.                     |
+| Indirect fire | Likes indirect units and aims for nearly half the army in them, behind a screen. |
+| Direct fire   | Likes direct units and builds next to no indirect ones.                          |
+| Air           | Likes aircraft, so it takes airports first and builds mostly aircraft.           |
+| Sea           | Likes ships, so it takes ports first and builds ships where they can fight.      |
+| Land          | Likes ground units; aircraft and ships count for a fifth.                        |
+| Blitz         | Likes fast units, presses on with less caution, never saves.                     |
+
+The knobs a style is made of:
+
+- `bias`: per unit selector (tag, move type, id, `direct`, `indirect`), a multiplier on a
+  unit's worth in a fight when buying it, and on the worth and capture priority of a
+  building by its favourite unit. When none of the classes a style favours can be built,
+  its favourite of what can be counts as neutral, so an air style on a map with no
+  airport builds an army like the balanced one.
+- `costBias` and `speedBias`: a unit's worth in a fight times its price, or its move
+  points, over the average armed unit the map can build, to that power.
+- `mix`, `mixWeight`: the army make-up to build toward.
+- `defendRadius`: only enemies within this many tiles of a property of ours are chased
+  (attacks in reach are still taken); with none, units wait beside our HQ and buildings
+  that make units (the `guard` role) and never march out or ride out to the enemy.
+- The existing weights: caution, danger and progress per role, saving, capturers, rides.
+
+Styles name unit classes by the content's tags (`air`, `naval`, `ground`), so on a ruleset
+without them a style that favours them plays much like the balanced one. An unknown style
+ID plays the balanced style.
+
 **Cost**: a decision on Twin Fords takes well under a millisecond; a full turn with 20
 units a side on a 30x20 map is tested to finish within budget.
 
@@ -875,9 +919,13 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
   portrait, army and colour; picking a side opens the roster of every commander and a
   briefing on the chosen one (bio, innate ability, power and its cost, and how fast each
   source fills the meter, all written by `describeCommander`). A commander leads one side
-  at a time; the default Field Officer may lead several. It starts from the current
-  game's choices when they fit, else you against the computer with a different
-  commander per side.
+  at a time; the default Field Officer may lead several. A side the computer plays has a
+  playstyle picker under it, with a line on what the style does; "Surprise me" draws a
+  style at random when the game starts, and the drawn style is what the game records. It
+  starts from the current game's choices when they fit, else you against the balanced
+  computer with a different commander per side. The commanders card names each computer
+  side's style after its commander (and in its computer icon's label), and the turn banner
+  names it on the computer's turn.
 - **Powers**: each side's row in the commanders card has its power meter filling in the
   army's colour; once the side to move's meter is full, it becomes a button named after
   the power (also P and the first item of the map menu) that activates it on a human

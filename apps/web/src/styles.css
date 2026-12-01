@@ -1060,6 +1060,15 @@ kbd {
   color: color-mix(in srgb, var(--army) 72%, var(--text));
 }
 
+/* How a computer side plays, beside its name. */
+.turn-banner-style {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .turn-banner-day {
   display: inline-flex;
   align-items: center;
@@ -1343,7 +1352,8 @@ button.with-icon .sprite {
   gap: 4px;
 }
 
-.field select {
+.field select,
+.seat-style select {
   min-height: 36px;
   padding: 6px 8px;
   font: inherit;
@@ -1353,7 +1363,8 @@ button.with-icon .sprite {
   border-radius: 6px;
 }
 
-.field select:focus-visible {
+.field select:focus-visible,
+.seat-style select:focus-visible {
   border-color: var(--accent);
   outline: none;
 }
@@ -1448,6 +1459,27 @@ button.with-icon .sprite {
 
 .seat.editing {
   background: var(--panel);
+}
+
+/* A computer side's playstyle: its own row under the seat, with a line on what it does. */
+.seat-style {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.seat-style select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.seat-style-summary {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 13px;
 }
 
 .seat-commander {

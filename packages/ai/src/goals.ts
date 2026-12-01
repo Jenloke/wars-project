@@ -4,6 +4,7 @@
  * nearest goal tile, or `FAR`.
  */
 import {
+  manhattan,
   NO_DAMAGE,
   NO_UNIT,
   neighbours,
@@ -32,10 +33,33 @@ export function leadsSomewhere(field: Int32Array | null, from: TileIndex): field
   return field !== null && field[from]! < FAR;
 }
 
+/** Our properties, for a profile that defends them. */
+const homes = new WeakMap<Board, TileIndex[]>();
+
+/**
+ * True if `tile` is within the profile's `defendRadius` of a property of ours.
+ * Always true for a profile that does not hold back.
+ */
+export function nearHome(board: Board, tile: TileIndex): boolean {
+  const radius = board.profile.defendRadius;
+  if (radius === Infinity) return true;
+  let owned = homes.get(board);
+  if (owned === undefined) {
+    owned = [];
+    for (let other = 0; other < board.state.owner.length; other++) {
+      if (board.state.owner[other] === board.me) owned.push(other);
+    }
+    homes.set(board, owned);
+  }
+  const width = board.state.width;
+  return owned.some((home) => manhattan(home, tile, width) <= radius);
+}
+
 /**
  * Tiles from which a unit of `unitType` could fire on an enemy: next to it for
  * direct fire, in the range band for indirect. Enemies it barely scratches are
- * only chased when there is nothing better.
+ * only chased when there is nothing better, and a profile that defends only goes
+ * after enemies near its property.
  */
 export function fightGoal(board: Board, unitType: number, cache: GoalCache): Int32Array | null {
   return cached(cache, `fight:${unitType}`, () => {
@@ -46,6 +70,7 @@ export function fightGoal(board: Board, unitType: number, cache: GoalCache): Int
     const weak: TileIndex[] = [];
     const band: TileIndex[] = [];
     for (const enemy of board.enemies) {
+      if (!nearHome(board, enemy.pos)) continue;
       const base = weaponBaseDamage(ruleset, unitType, def.maxAmmo, enemy.type);
       if (base === NO_DAMAGE || base <= 0) continue;
       const into = base >= profile.minTargetDamage ? strong : weak;
@@ -113,6 +138,25 @@ export function standbyGoal(
       for (let i = 0; i < count; i++) goals.push(adjacent[i]!);
     }
     return goals.length > 0 ? costsTo(ruleset, state, def.moveType, goals) : null;
+  });
+}
+
+/**
+ * Tiles beside our HQ and our buildings that make units, where a profile that
+ * defends waits for the enemy to come to it.
+ */
+export function guardGoal(board: Board, moveType: number, cache: GoalCache): Int32Array | null {
+  return cached(cache, `guard:${moveType}`, () => {
+    const { ruleset, state, me } = board;
+    const goals: TileIndex[] = [];
+    for (let tile = 0; tile < state.owner.length; tile++) {
+      if (state.owner[tile] !== me) continue;
+      const terrain = ruleset.terrain[state.terrain[tile]!]!;
+      if (!terrain.isHq && terrain.builds.length === 0) continue;
+      const count = neighbours(tile, state.width, state.height, adjacent);
+      for (let i = 0; i < count; i++) goals.push(adjacent[i]!);
+    }
+    return goals.length > 0 ? costsTo(ruleset, state, moveType, goals) : null;
   });
 }
 
