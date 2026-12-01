@@ -69,6 +69,20 @@ describe('movement', () => {
     expect(destination(state, move)).not.toBe(at(state, 0, 0));
   });
 
+  it('keeps off a property one of its capturers is heading for', () => {
+    // The tank marches on the enemy HQ, but parked on it, it would stop the capture.
+    const state = makeGame(
+      ['h......'],
+      [
+        { x: 3, y: 0, type: 'tank', owner: 0 },
+        { x: 6, y: 0, type: 'infantry', owner: 0 },
+      ],
+    );
+    const action = chooseAction(rules, state);
+    expect(action).toMatchObject({ type: 'Move', unit: unitAt(state, 3, 0).id });
+    expect(destination(state, action)).not.toBe(at(state, 0, 0));
+  });
+
   it('heads for its assigned property when it cannot reach one this turn', () => {
     const state = makeGame(['........C'], [{ x: 0, y: 0, type: 'infantry', owner: 0 }]);
     const action = chooseAction(rules, state);

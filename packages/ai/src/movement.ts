@@ -108,6 +108,8 @@ interface MoveContext {
    * or refuel on it. Units that cannot use such a tile themselves keep off it.
    */
   readonly reserved: Uint32Array;
+  /** Property each of our capturers is heading for, and the capturer: others keep off it. */
+  readonly claimedBy: ReadonlyMap<TileIndex, number>;
 }
 
 /**
@@ -207,6 +209,11 @@ function tileScore(
     // Standing on our HQ is the surest way to stop an enemy capturing it.
     if (terrain.isHq && board.captureReach[tile] === 1) score += profile.guardHqDays * board.income;
   }
+  // A unit parked on a property one of our capturers is heading for keeps it out.
+  const capturer = context.claimedBy.get(tile);
+  if (capturer !== undefined && capturer !== unit.id) {
+    score -= profile.blockCaptureDays * board.income;
+  }
   return score;
 }
 
@@ -288,7 +295,13 @@ export function findMove(
       cheapest = Math.min(cheapest, unitCost(ruleset, state, board.me, unitType));
     }
   }
-  const context: MoveContext = { canBuild: funds >= cheapest, reserved: reservedTiles(board) };
+  const claimedBy = new Map<TileIndex, number>();
+  for (const [capturer, tile] of plan.captureTargets) claimedBy.set(tile, capturer);
+  const context: MoveContext = {
+    canBuild: funds >= cheapest,
+    reserved: reservedTiles(board),
+    claimedBy,
+  };
 
   const movers: { unit: Unit; orders: Orders }[] = [];
   for (const unit of board.mine) {

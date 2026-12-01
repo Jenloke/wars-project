@@ -96,6 +96,8 @@ export interface AiProfile {
   readonly fuelReserve: number;
   /** Cost, in days of income, of ending a move on a base that could build. */
   readonly blockBaseDays: number;
+  /** Cost, in days of income, of ending a move on a property another unit is going to capture. */
+  readonly blockCaptureDays: number;
   /** Worth, in days of income, of standing on an own HQ an enemy capturer can reach. */
   readonly guardHqDays: number;
   /** Base damage below which a unit does not go looking for that target. */
@@ -188,6 +190,7 @@ export const DEFAULT_PROFILE: AiProfile = {
   lowFuel: 0.2,
   fuelReserve: 5,
   blockBaseDays: 1.5,
+  blockCaptureDays: 4,
   guardHqDays: 8,
   minTargetDamage: 25,
   minMoveGain: 1,
