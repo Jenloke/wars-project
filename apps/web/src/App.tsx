@@ -26,7 +26,7 @@ export function App() {
       </main>
       <IntelPanel />
       <GameOver />
-      {dialogOpen && (dialog === 'newGame' ? <NewGameDialog /> : <GameDialog />)}
+      {dialogOpen && (dialog === 'newGame' ? <NewGameDialog /> : <GameDialog mode={dialog} />)}
     </div>
   );
 }

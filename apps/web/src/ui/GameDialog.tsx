@@ -22,11 +22,20 @@ function now(): string {
   return new Date().toISOString();
 }
 
+interface GameDialogProps {
+  /**
+   * `saves` saves, loads and exports the game on screen; `load` only loads a
+   * game, from a slot or a file, for the main menu where no game is on screen.
+   */
+  readonly mode: 'saves' | 'load';
+}
+
 /**
  * Save slots, file export and import, and new game. A native modal `<dialog>`, so
  * the browser traps focus, closes it on Escape and makes the map inert behind it.
  */
-export function GameDialog() {
+export function GameDialog({ mode }: GameDialogProps) {
+  const saving = mode === 'saves';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [slots, setSlots] = useState<readonly SlotSummary[]>(() => saveStore.list());
@@ -111,10 +120,10 @@ export function GameDialog() {
       ref={dialogRef}
       className="game-dialog"
       aria-labelledby="game-dialog-title"
-      onClose={() => closeDialog('saves')}
+      onClose={() => closeDialog(mode)}
     >
       <header className="dialog-header">
-        <h2 id="game-dialog-title">Save and load</h2>
+        <h2 id="game-dialog-title">{saving ? 'Save and load' : 'Load game'}</h2>
         <button type="button" className="icon-button" onClick={close} aria-label="Close">
           <Icon name="close" mono />
         </button>
@@ -145,7 +154,7 @@ export function GameDialog() {
                 )}
               </div>
               <div className="slot-actions">
-                {slot !== 'auto' && (
+                {saving && slot !== 'auto' && (
                   <button
                     type="button"
                     className="with-icon"
@@ -187,10 +196,12 @@ export function GameDialog() {
       </p>
 
       <footer className="dialog-footer">
-        <button type="button" className="with-icon" onClick={exportFile}>
-          <Icon name="export" />
-          Export to file
-        </button>
+        {saving && (
+          <button type="button" className="with-icon" onClick={exportFile}>
+            <Icon name="export" />
+            Export to file
+          </button>
+        )}
         <button type="button" className="with-icon" onClick={() => fileRef.current?.click()}>
           <Icon name="import" />
           Import file…
@@ -202,10 +213,12 @@ export function GameDialog() {
           hidden
           onChange={(event) => void importFile(event)}
         />
-        <button type="button" className="primary with-icon" onClick={openNewGameDialog}>
-          <Icon name="newGame" mono />
-          New game…
-        </button>
+        {saving && (
+          <button type="button" className="primary with-icon" onClick={openNewGameDialog}>
+            <Icon name="newGame" mono />
+            New game…
+          </button>
+        )}
       </footer>
     </dialog>
   );

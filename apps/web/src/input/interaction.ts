@@ -314,6 +314,11 @@ export function openGameDialog(): void {
   openDialog('saves');
 }
 
+/** Opens the save dialog to load a game only, for the main menu. */
+export function openLoadDialog(): void {
+  openDialog('load');
+}
+
 /** Opens the new game setup, dropping any half-finished order. */
 export function openNewGameDialog(): void {
   openDialog('newGame');

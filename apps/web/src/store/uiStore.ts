@@ -12,8 +12,11 @@ import type { Theme, ThemeChoice } from '../ui/theme';
 export type Mode =
   'idle' | 'moving' | 'actionMenu' | 'targeting' | 'unloading' | 'buildMenu' | 'mapMenu';
 
-/** The modal dialogs. At most one is open at a time. */
-export type DialogKind = 'saves' | 'newGame';
+/**
+ * The modal dialogs. At most one is open at a time. `load` is the save dialog
+ * without saving, for when no game is on screen.
+ */
+export type DialogKind = 'saves' | 'load' | 'newGame';
 
 /**
  * UI state only. The game itself lives in `GameSession`; nothing here is needed
