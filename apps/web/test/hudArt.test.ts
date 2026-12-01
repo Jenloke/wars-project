@@ -20,6 +20,10 @@ describe('art in the interface', () => {
     }
   });
 
+  it('has the main menu’s emblem', () => {
+    expect(sprites.has('title.emblem')).toBe(true);
+  });
+
   it('shows the capture flag in its owner’s colours', () => {
     expect(sprites.get(iconSprite('capture')).team).toBe(true);
   });
