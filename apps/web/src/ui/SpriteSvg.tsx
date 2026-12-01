@@ -18,27 +18,61 @@ interface Shape {
   readonly tone: number;
 }
 
-const shapes = new WeakMap<Sprite, readonly Shape[]>();
+/** Per sprite, the shapes of each frame worked out so far. */
+const shapes = new WeakMap<Sprite, (readonly Shape[] | undefined)[]>();
 
 function luminance(rgb: number): number {
   return 0.2126 * ((rgb >> 16) & 255) + 0.7152 * ((rgb >> 8) & 255) + 0.0722 * (rgb & 255);
 }
 
-function shapesOf(sprite: Sprite): readonly Shape[] {
-  let cached = shapes.get(sprite);
+/** The shapes of one frame, or of frame 0 if the sprite has no such frame. */
+function shapesOf(sprite: Sprite, frame = 0): readonly Shape[] {
+  const index = frame < sprite.frames.length ? frame : 0;
+  let frames = shapes.get(sprite);
+  if (frames === undefined) {
+    frames = [];
+    shapes.set(sprite, frames);
+  }
+  const cached = frames[index];
   if (cached !== undefined) return cached;
-  const polygons = sprite.frames[0]!.polygons;
+  const polygons = sprite.frames[index]!.polygons;
   const lights = polygons.map((polygon) => luminance(polygon.rgb));
   const darkest = Math.min(...lights);
   const span = Math.max(...lights) - darkest;
-  cached = polygons.map((polygon, i) => ({
+  const made = polygons.map((polygon, i) => ({
     points: polygon.points.join(' '),
     fill: `#${polygon.rgb.toString(16).padStart(6, '0')}`,
     team: polygon.team,
     tone: span === 0 ? 1 : 0.45 + (0.55 * (lights[i]! - darkest)) / span,
   }));
-  shapes.set(sprite, cached);
-  return cached;
+  frames[index] = made;
+  return made;
+}
+
+interface SpriteShapesProps {
+  readonly sprite: Sprite;
+  /** Which frame to draw. Defaults to the first. */
+  readonly frame?: number | undefined;
+  /** Team colours for team-coloured surfaces. Neutral if omitted. */
+  readonly ramp?: TeamRamp | undefined;
+  /** Draws every polygon in the current text colour, shaded by its lightness. */
+  readonly mono?: boolean | undefined;
+}
+
+/**
+ * A sprite's polygons on its 48-unit grid, without an `<svg>` of their own, so
+ * several sprites can be placed in one larger picture.
+ */
+export function SpriteShapes({ sprite, frame, ramp, mono }: SpriteShapesProps) {
+  const colours = ramp ?? TEAM_RAMPS[NEUTRAL_VARIANT]!;
+  return shapesOf(sprite, frame).map((shape, i) => (
+    <polygon
+      key={i}
+      points={shape.points}
+      fill={mono ? 'currentColor' : shape.team >= 0 ? colours[shape.team] : shape.fill}
+      fillOpacity={mono && shape.tone < 1 ? shape.tone : undefined}
+    />
+  ));
 }
 
 interface SpriteSvgProps {
@@ -79,8 +113,6 @@ export function SpriteSvg({
 }: SpriteSvgProps) {
   const art = sprites.resolve(typeof sprite === 'string' ? [sprite] : sprite);
   if (art === undefined) return null;
-  const colours = ramp ?? TEAM_RAMPS[NEUTRAL_VARIANT]!;
-  const shapes = shapesOf(art);
   return (
     <svg
       className={className === undefined ? 'sprite' : `sprite ${className}`}
@@ -96,19 +128,12 @@ export function SpriteSvg({
         {edge && (
           // The silhouette, stroked wider than the art; only its rim shows.
           <g className="sprite-edge">
-            {shapes.map((shape, i) => (
+            {shapesOf(art).map((shape, i) => (
               <polygon key={i} points={shape.points} />
             ))}
           </g>
         )}
-        {shapes.map((shape, i) => (
-          <polygon
-            key={i}
-            points={shape.points}
-            fill={mono ? 'currentColor' : shape.team >= 0 ? colours[shape.team] : shape.fill}
-            fillOpacity={mono && shape.tone < 1 ? shape.tone : undefined}
-          />
-        ))}
+        <SpriteShapes sprite={art} ramp={ramp} mono={mono} />
       </g>
     </svg>
   );
