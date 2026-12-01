@@ -1,48 +1,17 @@
-import { factions, readSave } from '@tactics/content';
+import { readSave } from '@tactics/content';
 import type { RestoredGame } from '@tactics/engine';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { closeDialog, openNewGameDialog } from '../input/interaction';
 import { downloadSave, readSaveFile } from '../saves/saveFiles';
 import { SLOT_IDS, SLOT_LABELS, type SlotId, type SlotSummary } from '../saves/saveStore';
-import { armiesFor } from '../session/armies';
 import { ruleset, saveStore, savesPersist, session } from '../session/game';
 import { confirmReplace } from './confirmReplace';
+import { describeProgress, formatSavedAt } from './saveSummary';
 import { Icon } from './SpriteSvg';
 
 interface Status {
   readonly tone: 'info' | 'error';
   readonly text: string;
-}
-
-const savedAtFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-});
-
-/** Army names of a saved game's sides. Saves from before commanders have none. */
-function armyNames(summary: SlotSummary): string[] {
-  const commanders = summary.commanders.map((id) =>
-    Math.max(
-      0,
-      ruleset.commanders.findIndex((commander) => commander.id === id),
-    ),
-  );
-  return armiesFor(ruleset, commanders).map((army) => army.name);
-}
-
-function describeProgress(summary: SlotSummary): string {
-  const names = armyNames(summary);
-  const name = (seat: number) => names[seat] ?? factions[seat]?.name ?? `Player ${seat + 1}`;
-  const progress =
-    summary.winner === null
-      ? `${name(summary.activePlayer)} to move`
-      : `${name(summary.winner)} won`;
-  return `${summary.mapName} · Day ${summary.day} · ${progress}`;
-}
-
-function formatSavedAt(savedAt: string): string {
-  const time = Date.parse(savedAt);
-  return Number.isNaN(time) ? 'Unknown time' : savedAtFormat.format(time);
 }
 
 function errorMessage(error: unknown): string {
