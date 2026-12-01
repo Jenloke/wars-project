@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readBoard } from '../src/board';
 import { chooseAction } from '../src/chooseAction';
 import { makePlan } from '../src/plan';
-import { DEFAULT_PROFILE } from '../src/profile';
+import { DEFAULT_PROFILE, type AiProfile } from '../src/profile';
 import { at, destination, makeGame, rules, unitAt, withCapture } from './fixtures';
 
 describe('movement', () => {
@@ -155,5 +155,36 @@ describe('capture plan', () => {
     );
     const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
     expect(plan.captureTargets.get(unitAt(state, 1, 0).id)).toBe(at(state, 3, 0));
+  });
+});
+
+describe('defending', () => {
+  const defensive: AiProfile = { ...DEFAULT_PROFILE, defendRadius: 4 };
+
+  it('waits around its buildings for an enemy far from its property', () => {
+    const state = makeGame(
+      ['R...............'],
+      [
+        { x: 4, y: 0, type: 'tank', owner: 0 },
+        { x: 15, y: 0, type: 'infantry', owner: 1 },
+      ],
+    );
+    const forward = chooseAction(rules, state);
+    expect(destination(state, forward)).toBeGreaterThan(at(state, 4, 0));
+    const held = chooseAction(rules, state, defensive);
+    expect(destination(state, held)).toBeLessThan(at(state, 4, 0));
+  });
+
+  it('goes after an enemy that comes near its property', () => {
+    const state = makeGame(
+      ['R.........c.....'],
+      [
+        { x: 2, y: 0, type: 'tank', owner: 0 },
+        { x: 13, y: 0, type: 'infantry', owner: 1 },
+      ],
+    );
+    const action = chooseAction(rules, state, defensive);
+    expect(action.type).toBe('Move');
+    expect(destination(state, action)).toBeGreaterThan(at(state, 2, 0));
   });
 });

@@ -16,6 +16,7 @@ import { fuelToReturn, runningDry } from './fuel';
 import {
   besideGoal,
   fightGoal,
+  guardGoal,
   leadsSomewhere,
   marchGoal,
   retreatGoal,
@@ -39,8 +40,8 @@ export interface Orders {
  * cargo on or go to pick up a passenger; for a passenger, walk to where it will be
  * picked up; walk to its assigned property, close in on enemies, escort friends
  * (supply units), stay near units it could carry (idle transports), march on
- * enemy property, and finally step off a base it is blocking. Null if it has
- * nowhere useful to go.
+ * enemy property (or, for a profile that defends, wait around its buildings),
+ * and finally step off a base it is blocking. Null if it has nowhere useful to go.
  */
 export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache): Orders | null {
   const { ruleset, state } = board;
@@ -92,7 +93,13 @@ export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache
     const goal = standbyGoal(board, unit.type, cache);
     if (leadsSomewhere(goal, unit.pos)) return { role: 'standby', goal };
   }
-  const goal = idleCarrier ? null : marchGoal(board, def.moveType, cache);
+  // A profile that defends waits around its buildings instead of marching out.
+  if (!idleCarrier && board.profile.defendRadius !== Infinity) {
+    const goal = guardGoal(board, def.moveType, cache);
+    if (leadsSomewhere(goal, unit.pos)) return { role: 'guard', goal };
+  }
+  const marching = !idleCarrier && board.profile.defendRadius === Infinity;
+  const goal = marching ? marchGoal(board, def.moveType, cache) : null;
   if (leadsSomewhere(goal, unit.pos)) return { role: 'march', goal };
   // Nowhere to go, but a unit left on a base stops it building.
   const terrain = ruleset.terrain[state.terrain[unit.pos]!]!;

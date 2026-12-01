@@ -291,7 +291,9 @@ function assignFightRides(
   const goalOf = (unit: Unit) => {
     const def = ruleset.units[unit.type]!;
     const fight = def.maxRange > 0 ? fightGoal(board, unit.type, cache) : null;
-    return fight ?? marchGoal(board, def.moveType, cache);
+    // A profile that defends does not ride out to march on the enemy.
+    if (fight !== null || board.profile.defendRadius !== Infinity) return fight;
+    return marchGoal(board, def.moveType, cache);
   };
   const wanted: { ride: Ride; saving: number }[] = [];
   for (const unit of [...board.mine, ...board.carried]) {
