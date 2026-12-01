@@ -19,7 +19,7 @@ import { costsFrom, costsTo, FAR, tilesInRange } from './distance';
 import { refuelField } from './fuel';
 import { fightGoal, type GoalCache } from './goals';
 import { needsSupply, propertyValue, type Plan } from './plan';
-import { unitPreference, type Typical } from './preference';
+import { classBias, unitPreference, type Typical } from './preference';
 import { isCarrier, paceOf, rideField } from './transport';
 
 /** One enemy unit (or, before any exist, one expected kind) to build against. */
@@ -270,9 +270,12 @@ interface Muster {
   readonly goals: GoalCache;
 }
 
-/** The average price and move points of the armed units some property on the map builds. */
+/**
+ * The average price and move points of the armed units some property on the map
+ * builds, and the profile's liking for its favourite armed unit we can build now.
+ */
 function typicalUnit(board: Board): Typical {
-  const { ruleset } = board;
+  const { ruleset, state, profile, me } = board;
   let count = 0;
   let cost = 0;
   let movePoints = 0;
@@ -283,9 +286,16 @@ function typicalUnit(board: Board): Typical {
     cost += def.cost;
     movePoints += def.movePoints;
   }
-  return count > 0
-    ? { cost: cost / count, movePoints: movePoints / count }
-    : { cost: 0, movePoints: 0 };
+  let bestBias = 0;
+  for (let tile = 0; tile < state.owner.length; tile++) {
+    if (state.owner[tile] !== me) continue;
+    for (const unitType of ruleset.terrain[state.terrain[tile]!]!.builds) {
+      if (ruleset.units[unitType]!.maxRange === 0) continue;
+      bestBias = Math.max(bestBias, classBias(ruleset, profile, unitType));
+    }
+  }
+  if (count === 0) return { cost: 0, movePoints: 0, bestBias };
+  return { cost: cost / count, movePoints: movePoints / count, bestBias };
 }
 
 function muster(board: Board): Muster {
