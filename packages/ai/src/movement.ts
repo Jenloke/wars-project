@@ -1,20 +1,23 @@
 import {
   defenceStars,
   isIndirect,
-  NO_DAMAGE,
-  NO_UNIT,
-  neighbours,
   pathTo,
-  maxRangeOf,
   unitCost,
-  weaponBaseDamage,
   type Action,
   type TileIndex,
   type Unit,
 } from '@tactics/engine';
 import { dangerAt, reachOf, standTiles, unitValue, type Board } from './board';
-import { costsTo, FAR, tilesInRange } from './distance';
+import { costsTo } from './distance';
 import { fuelToReturn, runningDry } from './fuel';
+import {
+  fightGoal,
+  leadsSomewhere,
+  marchGoal,
+  retreatGoal,
+  supportGoal,
+  type GoalCache,
+} from './goals';
 import { needsRepair, type Plan } from './plan';
 import type { Role } from './profile';
 
@@ -23,100 +26,6 @@ export interface Orders {
   readonly role: Role;
   /** Per tile: movement cost from there to the goal, or `FAR`. */
   readonly goal: Int32Array;
-}
-
-/** Goal fields shared by units of one kind within a single decision. */
-export type GoalCache = Map<string, Int32Array | null>;
-
-function cached(cache: GoalCache, key: string, build: () => Int32Array | null): Int32Array | null {
-  let field = cache.get(key);
-  if (field === undefined) {
-    field = build();
-    cache.set(key, field);
-  }
-  return field;
-}
-
-/** True if `field` gives the unit standing on `from` somewhere to go. */
-function leadsSomewhere(field: Int32Array | null, from: TileIndex): field is Int32Array {
-  return field !== null && field[from]! < FAR;
-}
-
-/**
- * Tiles from which a unit of `unitType` could fire on an enemy: next to it for
- * direct fire, in the range band for indirect. Enemies it barely scratches are
- * only chased when there is nothing better.
- */
-function fightGoal(board: Board, unitType: number, cache: GoalCache): Int32Array | null {
-  return cached(cache, `fight:${unitType}`, () => {
-    const { ruleset, state, profile } = board;
-    const def = ruleset.units[unitType]!;
-    const maxRange = maxRangeOf(ruleset, state, board.me, unitType);
-    const strong: TileIndex[] = [];
-    const weak: TileIndex[] = [];
-    const band: TileIndex[] = [];
-    for (const enemy of board.enemies) {
-      const base = weaponBaseDamage(ruleset, unitType, def.maxAmmo, enemy.type);
-      if (base === NO_DAMAGE || base <= 0) continue;
-      const into = base >= profile.minTargetDamage ? strong : weak;
-      into.push(
-        ...tilesInRange(enemy.pos, def.minRange, maxRange, state.width, state.height, band),
-      );
-    }
-    const goals = strong.length > 0 ? strong : weak;
-    return goals.length > 0 ? costsTo(ruleset, state, def.moveType, goals) : null;
-  });
-}
-
-const adjacent = new Int32Array(4);
-
-/** Tiles next to friendly units, preferring those that need fuel or ammo. */
-function supportGoal(board: Board, moveType: number, cache: GoalCache): Int32Array | null {
-  return cached(cache, `support:${moveType}`, () => {
-    const { ruleset, state, profile } = board;
-    const needy: TileIndex[] = [];
-    const escorts: TileIndex[] = [];
-    for (const friend of board.mine) {
-      const def = ruleset.units[friend.type]!;
-      if (def.canSupply) continue;
-      const low =
-        friend.fuel < def.maxFuel * profile.supplyNeed ||
-        (def.maxAmmo > 0 && friend.ammo < def.maxAmmo * profile.supplyNeed);
-      if (!low && def.maxRange === 0) continue;
-      const into = low ? needy : escorts;
-      const count = neighbours(friend.pos, state.width, state.height, adjacent);
-      for (let i = 0; i < count; i++) into.push(adjacent[i]!);
-    }
-    const goals = needy.length > 0 ? needy : escorts;
-    return goals.length > 0 ? costsTo(ruleset, state, moveType, goals) : null;
-  });
-}
-
-/** Enemy-owned properties, for units with nothing else to do. */
-function marchGoal(board: Board, moveType: number, cache: GoalCache): Int32Array | null {
-  return cached(cache, `march:${moveType}`, () => {
-    const { state, me } = board;
-    const goals: TileIndex[] = [];
-    for (let tile = 0; tile < state.owner.length; tile++) {
-      const owner = state.owner[tile]!;
-      if (owner !== me && owner >= 0 && state.players[owner]!.alive) goals.push(tile);
-    }
-    return goals.length > 0 ? costsTo(board.ruleset, state, moveType, goals) : null;
-  });
-}
-
-/** Owned properties that would repair `unit` and that it can stand on. */
-function retreatGoal(board: Board, unit: Unit): Int32Array | null {
-  const { ruleset, state, me } = board;
-  const moveType = ruleset.units[unit.type]!.moveType;
-  const goals: TileIndex[] = [];
-  for (let tile = 0; tile < state.owner.length; tile++) {
-    if (state.owner[tile] !== me) continue;
-    if (ruleset.terrain[state.terrain[tile]!]!.repairs[moveType] !== 1) continue;
-    const occupant = state.occupant[tile]!;
-    if (occupant === NO_UNIT || occupant === unit.id) goals.push(tile);
-  }
-  return goals.length > 0 ? costsTo(ruleset, state, moveType, goals) : null;
 }
 
 /**
