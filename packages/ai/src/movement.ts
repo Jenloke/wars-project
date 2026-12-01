@@ -47,7 +47,10 @@ export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache
   const def = ruleset.units[unit.type]!;
 
   if (needsRepair(board, unit)) {
-    const goal = retreatGoal(board, unit, !isWornDown(board, unit));
+    // A supply unit may move or be lost before it refills, which an aircraft or
+    // ship short of fuel cannot afford: those go home to a property.
+    const refillOnly = !isWornDown(board, unit) && !def.lostWithoutFuel;
+    const goal = retreatGoal(board, unit, refillOnly);
     if (leadsSomewhere(goal, unit.pos)) return { role: 'retreat', goal };
   }
   const ferry = plan.ferries.get(unit.id);

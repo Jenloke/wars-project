@@ -43,6 +43,21 @@ describe('supply in the field', () => {
     expect(next.units[tank.id]!.ammo).toBe(maxAmmo('tank'));
   });
 
+  it('brings an aircraft short of fuel home, not to a supply unit it could miss', () => {
+    // The supply unit is nearer, but it could move away or be lost overnight.
+    const base = makeGame(
+      ['A' + '.'.repeat(24)],
+      [
+        { x: 14, y: 0, type: 'bomber', owner: 0 },
+        { x: 24, y: 0, type: 'apc', owner: 0 },
+      ],
+    );
+    const bomber = unitAt(base, 14, 0);
+    const state = withUnit(base, bomber, { fuel: 30 });
+    const after = playTurn(state).state;
+    expect(after.units[bomber.id]!.pos % state.width).toBeLessThan(14);
+  });
+
   it('still sends a worn-down unit to a property, which a supply unit cannot repair', () => {
     const base = makeGame(
       ['c........................'],
