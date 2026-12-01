@@ -3,11 +3,14 @@ import { compileRuleset, createSave, type SaveData } from '@tactics/engine';
 import { describe, expect, it } from 'vitest';
 import { newGameRecord } from '../src/session/gameSession';
 import {
+  latestInProgress,
   MemoryStorage,
   SaveStore,
   SaveStoreError,
   summarize,
   type KeyValueStorage,
+  type SlotId,
+  type SlotSummary,
 } from '../src/saves/saveStore';
 
 const ruleset = compileRuleset(rawRuleset);
@@ -155,5 +158,37 @@ describe('summarize', () => {
       },
     });
     expect(new SaveStore(storage).list()[0]!.commanders).toEqual(['pip', '']);
+  });
+});
+
+describe('latestInProgress', () => {
+  /** A summary of a game in progress saved at `savedAt`, with any field overridden. */
+  function slot(slotId: SlotId, savedAt: string, fields: Partial<SlotSummary> = {}): SlotSummary {
+    return { ...summarize(slotId, newSave()), savedAt, ...fields };
+  }
+
+  it('picks the newest save of a game in progress, whichever slot it is in', () => {
+    const older = slot('auto', '2026-11-12T09:00:00.000Z');
+    const newer = slot('slot2', '2026-11-12T10:00:00.000Z');
+    expect(latestInProgress([older, newer])).toBe(newer);
+    expect(latestInProgress([newer, older])).toBe(newer);
+  });
+
+  it('passes over finished games and saves too damaged to have a day', () => {
+    const playing = slot('slot1', '2026-11-12T09:00:00.000Z');
+    const won = slot('auto', '2026-11-12T11:00:00.000Z', { winner: 0 });
+    const damaged = summarize('slot3', null);
+    expect(latestInProgress([won, playing, damaged])).toBe(playing);
+    expect(latestInProgress([won, damaged])).toBeUndefined();
+    expect(latestInProgress([])).toBeUndefined();
+  });
+
+  it('gives a tie to the earlier slot, and ranks an unreadable time last', () => {
+    const auto = slot('auto', SAVED_AT);
+    const manual = slot('slot1', SAVED_AT);
+    expect(latestInProgress([auto, manual])).toBe(auto);
+    const timeless = slot('auto', 'yesterday');
+    expect(latestInProgress([timeless, manual])).toBe(manual);
+    expect(latestInProgress([timeless])).toBe(timeless);
   });
 });
