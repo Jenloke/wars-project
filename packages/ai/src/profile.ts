@@ -43,8 +43,10 @@ export interface AiProfile {
 
   /** Days of income a captured property is worth. */
   readonly captureIncomeDays: number;
-  /** Extra days of income for a property that builds units. */
+  /** Extra days of income for a property that builds units that can reach the fight. */
   readonly productionBonusDays: number;
+  /** Further days for one that builds kinds of units none of our buildings can. */
+  readonly newProductionDays: number;
   /** Extra days of income for an HQ that is not captured this turn. */
   readonly hqBonusDays: number;
   /** Multiplier for taking a property from an enemy instead of from neutral. */
@@ -60,8 +62,13 @@ export interface AiProfile {
 
   /** How many turns of walking each kind of property is worth when assigning capturers. */
   readonly hqPriority: number;
-  readonly basePriority: number;
+  /** A building that makes units the army can use. */
+  readonly productionPriority: number;
+  /** Further turns for one that makes kinds of units none of our buildings can. */
+  readonly newProductionPriority: number;
   readonly enemyPropertyPriority: number;
+  /** Turns of walking counted against a property enemies could fire on next turn. */
+  readonly contestedPriority: number;
 
   /** HP pips at or below which a unit goes back to repair. */
   readonly retreatPips: number;
@@ -132,7 +139,8 @@ export const DEFAULT_PROFILE: AiProfile = {
   captureBreak: 0.5,
 
   captureIncomeDays: 3,
-  productionBonusDays: 2,
+  productionBonusDays: 3,
+  newProductionDays: 4,
   hqBonusDays: 10,
   enemyPropertyFactor: 1.5,
   captureProgress: 0.8,
@@ -141,8 +149,10 @@ export const DEFAULT_PROFILE: AiProfile = {
   minIncome: 1000,
 
   hqPriority: 1.5,
-  basePriority: 0.5,
+  productionPriority: 2.5,
+  newProductionPriority: 2.5,
   enemyPropertyPriority: 0.5,
+  contestedPriority: 1,
 
   retreatPips: 3,
   lowFuel: 0.2,

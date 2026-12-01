@@ -19,11 +19,12 @@ import { chooseAction } from '../src/index';
 /** The real rules: the AI is judged on the game it will actually play. */
 export const rules = compileRuleset(rawRuleset);
 
-/** The content legend plus owned cities: `c` for player 1, `d` for player 2. */
+/** The content legend plus owned cities (`c` for player 1, `d` for player 2) and a neutral base `N`. */
 const LEGEND: AsciiLegend = {
   ...defaultLegend,
   c: { terrain: 'city', owner: 0 },
   d: { terrain: 'city', owner: 1 },
+  N: { terrain: 'base', owner: null },
 };
 
 export interface PlacedUnit {

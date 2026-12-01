@@ -107,6 +107,30 @@ describe('capture plan', () => {
     expect(plan.unclaimed).toBe(1);
   });
 
+  it('takes a building that makes units before a nearer city', () => {
+    const state = makeGame(['C.......N'], [{ x: 2, y: 0, type: 'infantry', owner: 0 }]);
+    const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
+    expect(plan.captureTargets.get(unitAt(state, 2, 0).id)).toBe(at(state, 8, 0));
+  });
+
+  it('takes a building that makes new kinds of units before one more base', () => {
+    const state = makeGame(['R..N...T'], [{ x: 5, y: 0, type: 'infantry', owner: 0 }]);
+    const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
+    expect(plan.captureTargets.get(unitAt(state, 5, 0).id)).toBe(at(state, 7, 0));
+  });
+
+  it('takes a safe property before an equally near one under enemy guns', () => {
+    const state = makeGame(
+      ['C.......C', '.........'],
+      [
+        { x: 4, y: 0, type: 'infantry', owner: 0 },
+        { x: 0, y: 1, type: 'tank', owner: 1 },
+      ],
+    );
+    const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
+    expect(plan.captureTargets.get(unitAt(state, 4, 0).id)).toBe(at(state, 8, 0));
+  });
+
   it('skips properties an enemy is standing on', () => {
     const state = makeGame(
       ['C..C'],

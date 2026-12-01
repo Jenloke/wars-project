@@ -2,6 +2,7 @@ import { hpPips, NO_OWNER, NO_UNIT, type TileIndex, type Unit, type UnitId } fro
 import type { Board } from './board';
 import { costsFrom, FAR } from './distance';
 import { runningDry } from './fuel';
+import { reachesFight } from './production';
 
 /** Decisions that span the whole army, made once per position. */
 export interface Plan {
@@ -13,12 +14,57 @@ export interface Plan {
   readonly capturers: number;
 }
 
+/**
+ * What owning a building adds to the army: `none` if it builds no unit that could
+ * get into the fight from there, `new` if it builds kinds of units none of our
+ * other buildings can, else `more` of what we can build already.
+ */
+export type ProductionGain = 'none' | 'more' | 'new';
+
+const gains = new WeakMap<Board, Map<TileIndex, ProductionGain>>();
+
+function findProductionGain(board: Board, tile: TileIndex): ProductionGain {
+  const { ruleset, state, me } = board;
+  const builds = ruleset.terrain[state.terrain[tile]!]!.builds;
+  if (builds.length === 0) return 'none';
+  const owned = new Set<number>();
+  for (let other = 0; other < state.owner.length; other++) {
+    if (other === tile || state.owner[other] !== me) continue;
+    for (const unitType of ruleset.terrain[state.terrain[other]!]!.builds) owned.add(unitType);
+  }
+  const fields = new Map<number, Int32Array>();
+  let gain: ProductionGain = 'none';
+  for (const unitType of builds) {
+    if (!reachesFight(board, unitType, tile, fields)) continue;
+    if (!owned.has(unitType)) return 'new';
+    gain = 'more';
+  }
+  return gain;
+}
+
+/** What owning the building on `tile` would add, worked out once per decision. */
+export function productionGain(board: Board, tile: TileIndex): ProductionGain {
+  let byTile = gains.get(board);
+  if (byTile === undefined) {
+    byTile = new Map();
+    gains.set(board, byTile);
+  }
+  let gain = byTile.get(tile);
+  if (gain === undefined) {
+    gain = findProductionGain(board, tile);
+    byTile.set(tile, gain);
+  }
+  return gain;
+}
+
 /** Funds-equivalent worth of owning the property on `tile`. */
 export function propertyValue(board: Board, tile: TileIndex): number {
   const { ruleset, state, profile } = board;
   const terrain = ruleset.terrain[state.terrain[tile]!]!;
   let days = profile.captureIncomeDays;
-  if (terrain.builds.length > 0) days += profile.productionBonusDays;
+  const gain = productionGain(board, tile);
+  if (gain !== 'none') days += profile.productionBonusDays;
+  if (gain === 'new') days += profile.newProductionDays;
   if (terrain.isHq) days += profile.hqBonusDays;
   const owner = state.owner[tile]!;
   if (owner !== NO_OWNER && owner !== board.me) days *= profile.enemyPropertyFactor;
@@ -59,9 +105,11 @@ interface Pairing {
 
 /**
  * Sends each capturing unit to a different property. Pairs are taken cheapest
- * first, where cost is turns of walking less a priority for HQs, bases and enemy
- * property, so the nearest unit takes each property and none double up. A unit
- * already capturing keeps its property.
+ * first, where cost is turns of walking less a priority for HQs, production
+ * buildings (more for one that builds new kinds of units) and enemy property,
+ * plus a penalty for property under enemy guns. So buildings that make units are
+ * taken before cities, each property gets the unit nearest it, and none double
+ * up. A unit already capturing keeps its property.
  */
 export function makePlan(board: Board): Plan {
   const { ruleset, state, profile, me } = board;
@@ -95,8 +143,11 @@ export function makePlan(board: Board): Plan {
       const terrain = ruleset.terrain[state.terrain[tile]!]!;
       let priority = 0;
       if (terrain.isHq) priority += profile.hqPriority;
-      if (terrain.builds.length > 0) priority += profile.basePriority;
+      const gain = productionGain(board, tile);
+      if (gain !== 'none') priority += profile.productionPriority;
+      if (gain === 'new') priority += profile.newProductionPriority;
       if (state.owner[tile] !== NO_OWNER) priority += profile.enemyPropertyPriority;
+      if (board.attackers[tile] !== undefined) priority -= profile.contestedPriority;
       pairs.push({ unit: unit.id, tile, key: cost / pace - priority });
     }
   }

@@ -165,7 +165,7 @@ function lifetimeValue(
  * property we do not own. A port on an enclosed lake builds nothing useful.
  * `fields` caches the terrain reach from `at` per move type.
  */
-function reachesFight(
+export function reachesFight(
   board: Board,
   unitType: number,
   at: TileIndex,
