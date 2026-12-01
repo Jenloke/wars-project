@@ -241,3 +241,18 @@ describe('transports and supply', () => {
     expect(buildId(state)).toBe('apc');
   });
 });
+
+describe('landers', () => {
+  it('builds a lander for tanks that cannot reach the enemy on another island', () => {
+    const state = makeGame(
+      ['..P~~~~:..', '...~~~~:..'],
+      [
+        { x: 0, y: 0, type: 'tank', owner: 0 },
+        { x: 0, y: 1, type: 'tank', owner: 0 },
+        { x: 9, y: 0, type: 'infantry', owner: 1 },
+      ],
+      [12000, 0],
+    );
+    expect(buildId(state)).toBe('lander');
+  });
+});

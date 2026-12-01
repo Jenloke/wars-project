@@ -248,7 +248,7 @@ export const DEFAULT_PROFILE: AiProfile = {
   captureNeedDays: 3,
   maxCarriers: 2,
   ferryValue: 2.5,
-  strandedValue: 0.5,
+  strandedValue: 1,
   unitsPerSupply: 8,
   supplyDistance: 2,
   supplyBuildValue: 0.6,
