@@ -108,6 +108,22 @@ describe('fuel', () => {
     expect(destination(apply(base, action), next)).toBe(1);
   });
 
+  it('turns home instead of attacking from where it could not get back', () => {
+    // Thirteen tiles out with just enough fuel to get home; the enemy is two tiles
+    // further out, and attacking it would leave the bomber short.
+    const base = makeGame(
+      ['A' + '~'.repeat(15) + '....'],
+      [
+        { x: 13, y: 0, type: 'bomber', owner: 0 },
+        { x: 16, y: 0, type: 'infantry', owner: 1 },
+      ],
+    );
+    const state = withUnit(base, unitAt(base, 13, 0), { fuel: 28 });
+    const action = chooseAction(rules, state);
+    expect(action.type).toBe('Move');
+    expect(destination(state, action) % state.width).toBeLessThan(13);
+  });
+
   it('never flies further out than it could come back from', () => {
     // From x, the way back needs x fuel, 5 a day on the way and a reserve of 5.
     const state = sortie(0, 20);

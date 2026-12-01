@@ -18,6 +18,7 @@ import {
   type UnitId,
 } from '@tactics/engine';
 import { dangerAt, expectedDamage, reachOf, standTiles, unitValue, type Board } from './board';
+import { runningDry } from './fuel';
 import { isCapturing, propertyValue } from './plan';
 
 /** A unit action worth taking this turn, before its path is worked out. */
@@ -192,12 +193,14 @@ export function findTactics(board: Board): Tactic[] {
     if (!armed && !def.canCapture && !def.canSupply) continue;
 
     // A unit partway through a capture finishes it or nothing: moving resets it.
-    const tiles = isCapturing(board, unit)
-      ? [unit.pos]
-      : standTiles(board, unit, reachOf(board, unit));
+    const field = reachOf(board, unit);
+    const tiles = isCapturing(board, unit) ? [unit.pos] : standTiles(board, unit, field);
     const indirect = isIndirect(ruleset, unit.type);
 
     for (const tile of tiles) {
+      // An aircraft or ship stays out overnight where it acts, so it must still be
+      // able to get home from there afterwards, or it crashes or sinks.
+      if (runningDry(board, { ...unit, fuel: unit.fuel - field.cost[tile]! }, tile)) continue;
       if (armed && (!indirect || tile === unit.pos)) {
         for (const target of attackTargetsFrom(ruleset, state, unit, tile, tile !== unit.pos)) {
           const score = attackScore(board, unit, tile, target);
