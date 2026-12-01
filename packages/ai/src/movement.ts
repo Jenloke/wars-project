@@ -328,8 +328,16 @@ export function findMove(
   // The friend may not even have a way home yet: occupied properties are not goals.
   const blocking = (mover: { unit: Unit; orders: Orders }) =>
     mover.orders.role !== 'retreat' && context.reserved[mover.unit.pos] !== 0 ? 0 : 1;
+  // Before anything else, aircraft and ships that must refuel or be lost, the one
+  // with the least fuel to spare first, so no other unit takes the airport or
+  // port they need.
+  const slack = (mover: { unit: Unit }) =>
+    runningDry(board, mover.unit)
+      ? mover.unit.fuel - fuelToReturn(board, mover.unit, mover.unit.pos)
+      : Infinity;
   movers.sort(
     (a, b) =>
+      Math.sign(slack(a) - slack(b)) ||
       blocking(a) - blocking(b) ||
       a.orders.goal[a.unit.pos]! - b.orders.goal[b.unit.pos]! ||
       a.unit.id - b.unit.id,

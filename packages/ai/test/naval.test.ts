@@ -139,6 +139,22 @@ describe('fuel', () => {
     expect(destination(state, action)).toBe(1);
   });
 
+  it('gives the only airport in reach to the aircraft that would crash without it', () => {
+    // The damaged bomber is nearer, but it has fuel to spare; the fighter has none.
+    const base = makeGame(
+      ['A' + '~'.repeat(12)],
+      [
+        { x: 3, y: 0, type: 'bomber', owner: 0, hp: 20 },
+        { x: 9, y: 0, type: 'fighter', owner: 0 },
+      ],
+    );
+    const fighter = unitAt(base, 9, 0);
+    const state = withUnit(base, fighter, { fuel: 15 });
+    const action = chooseAction(rules, state);
+    expect(action).toMatchObject({ type: 'Move', unit: fighter.id });
+    expect(destination(state, action)).toBe(0);
+  });
+
   it('never flies further out than it could come back from', () => {
     // From x, the way back needs x fuel, 5 a day on the way and a reserve of 5.
     const state = sortie(0, 20);
