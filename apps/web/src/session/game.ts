@@ -62,8 +62,15 @@ function boardReady(): Promise<void> {
   });
 }
 
+/** False while the page is in a background tab or minimised. */
+function pageVisible(): boolean {
+  return document.visibilityState === 'visible';
+}
+
 const controllers: ControllerFactory = (kind) =>
-  kind === 'ai' ? new AiController({ ready: boardReady }) : new LocalController();
+  kind === 'ai'
+    ? new AiController({ ready: boardReady, watched: pageVisible })
+    : new LocalController();
 
 /** A game for the session to hold until the main menu starts or loads one. */
 function placeholderGame(): RestoredGame {

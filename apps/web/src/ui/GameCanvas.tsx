@@ -91,9 +91,22 @@ export function GameCanvas() {
     // The selection and cursor are reset for a new game in session/game.ts,
     // which hears it even while the canvas is not mounted.
     const unsubscribeReset = session.onReset(() => playback.stop());
+    // A page in a background tab draws no frames, so an animation there would
+    // never end, and the computer, which waits for it, would stop playing.
+    // Nobody can see it anyway, so it is skipped, or cut short when the page
+    // is hidden mid-move.
+    const pageVisible = () => document.visibilityState === 'visible';
+    const onVisibilityChange = () => {
+      if (pageVisible() || !playback.active) return;
+      playback.stop();
+      useUiStore.setState({ animating: false });
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const unsubscribeEvents = session.onEvents((previous, next, events) => {
-      playback.play(previous, next, events, performance.now());
-      if (playback.active) useUiStore.setState({ animating: true });
+      if (pageVisible()) {
+        playback.play(previous, next, events, performance.now());
+        if (playback.active) useUiStore.setState({ animating: true });
+      }
 
       // Follow the computer's moves: bring each into view and point the cursor
       // at it, so the info panel shows the unit that just acted.
@@ -137,6 +150,7 @@ export function GameCanvas() {
       unsubscribeState();
       unsubscribeReset();
       unsubscribeEvents();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       // Leaving for the main menu mid-animation must not leave input blocked
       // and the computer waiting for an animation that will never finish.
       playback.stop();
