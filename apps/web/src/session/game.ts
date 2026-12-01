@@ -1,3 +1,4 @@
+import { profileFor } from '@tactics/ai';
 import { DEFAULT_MAP_ID, maps, readSave, ruleset as rawRuleset } from '@tactics/content';
 import { compileRuleset, type ControllerKind, type RestoredGame } from '@tactics/engine';
 import { startAutosave } from '../saves/autosave';
@@ -62,8 +63,10 @@ function boardReady(): Promise<void> {
   });
 }
 
-const controllers: ControllerFactory = (kind) =>
-  kind === 'ai' ? new AiController({ ready: boardReady }) : new LocalController();
+const controllers: ControllerFactory = (player) =>
+  player.controller === 'ai'
+    ? new AiController({ ready: boardReady, profile: profileFor(player.aiStyle) })
+    : new LocalController();
 
 /** A game for the session to hold until the main menu starts or loads one. */
 function placeholderGame(): RestoredGame {
@@ -156,15 +159,16 @@ export function continueGame(): void {
 }
 
 /**
- * Starts a new game on `mapId`, with `seats` saying who plays each player slot
- * and `commanders` who leads it.
+ * Starts a new game on `mapId`, with `seats` saying who plays each player slot,
+ * `commanders` who leads it and `styles` how each computer slot plays.
  */
 export function startNewGame(
   seats: readonly ControllerKind[] = DEFAULT_SEATS,
   mapId: string = DEFAULT_MAP_ID,
   commanders?: readonly string[],
+  styles: readonly string[] = [],
 ): void {
   const map = maps.get(mapId);
   const chosen = commanders ?? defaultCommanders(map.players.length);
-  session.load(newGameRecord(ruleset, map, randomSeed(), seats, chosen));
+  session.load(newGameRecord(ruleset, map, randomSeed(), seats, chosen, styles));
 }
