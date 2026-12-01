@@ -12,14 +12,22 @@ import type { Theme, ThemeChoice } from '../ui/theme';
 export type Mode =
   'idle' | 'moving' | 'actionMenu' | 'targeting' | 'unloading' | 'buildMenu' | 'mapMenu';
 
-/** The modal dialogs. At most one is open at a time. */
-export type DialogKind = 'saves' | 'newGame';
+/** What fills the window: the main menu, or the game with its HUD. */
+export type Screen = 'title' | 'game';
+
+/**
+ * The modal dialogs. At most one is open at a time. `load` is the save dialog
+ * without saving, for when no game is on screen.
+ */
+export type DialogKind = 'saves' | 'load' | 'newGame';
 
 /**
  * UI state only. The game itself lives in `GameSession`; nothing here is needed
  * to reproduce a game, and nothing here is saved.
  */
 export interface UiState {
+  /** The page opens on the main menu; starting or loading a game shows it. */
+  readonly screen: Screen;
   readonly mode: Mode;
   readonly cursor: TileIndex;
   readonly selectedUnit: UnitId;
@@ -62,6 +70,7 @@ export const IDLE_SELECTION = {
 
 export const useUiStore = create<UiState>(() => ({
   ...IDLE_SELECTION,
+  screen: 'title',
   cursor: 0,
   animating: false,
   dialogOpen: false,

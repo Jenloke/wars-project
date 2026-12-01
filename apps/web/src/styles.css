@@ -162,6 +162,41 @@ button.primary:focus-visible {
   vector-effect: non-scaling-stroke;
 }
 
+/* A whole map drawn as one svg (ui/MapSvg.tsx). Units swap idle frames as on the board. */
+.map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-svg .map-shadow {
+  opacity: 0.3;
+}
+
+.map-svg .idle-frame-1 {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .map-svg .idle-frame-0,
+  .map-svg .idle-frame-1 {
+    animation: idle-frame 1s step-end infinite;
+  }
+
+  .map-svg .idle-frame-0 {
+    animation-delay: -0.5s;
+  }
+}
+
+@keyframes idle-frame {
+  0% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 kbd {
   padding: 1px 5px;
   font: 600 11px/1.3 system-ui;
@@ -1575,6 +1610,246 @@ button.with-icon .sprite {
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: 999px;
+}
+
+/* Main menu: HUD panels floating over a map drawn as svg (ui/TitleScreen.tsx). */
+.title-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.title-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* Scaled up a little, so the slow drift never shows an edge. */
+.title-backdrop .map-svg {
+  transform: scale(1.1);
+}
+
+/* Fades the map toward the menu side, so the panels read clearly in either theme. */
+.title-backdrop::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bg) 92%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 62%, transparent) 40%,
+    color-mix(in srgb, var(--bg) 12%, transparent) 100%
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .title-backdrop .map-svg {
+    animation: title-drift 70s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes title-drift {
+  from {
+    transform: scale(1.1) translate(-2.5%, -1.5%);
+  }
+  to {
+    transform: scale(1.16) translate(2.5%, 1.5%);
+  }
+}
+
+.title-tools {
+  position: absolute;
+  top: var(--hud-gap);
+  right: var(--hud-gap);
+}
+
+.title-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(440px, calc(100% - 32px));
+  margin-left: clamp(16px, 8vw, 128px);
+}
+
+.title-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-left: 4px;
+}
+
+.title-emblem {
+  width: 76px;
+  height: 76px;
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 35%));
+}
+
+.title-name {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  line-height: 1;
+}
+
+.title-name-main {
+  font-size: 42px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.title-name-sub {
+  margin-top: 8px;
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.45em;
+  text-transform: uppercase;
+}
+
+/* The menu: items drawn like the map menus', larger. */
+.title-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+
+.title-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 12px 8px 10px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.title-item:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.title-item:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent-ink);
+}
+
+.title-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+
+.title-icon .sprite {
+  width: 26px;
+  height: 26px;
+}
+
+.title-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title-label {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.title-detail {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title-detail.title-progress {
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* The commanders of the game to continue, the side to move in front and in its colour. */
+.title-sides {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.title-portrait {
+  display: block;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  background: var(--panel-solid);
+  border: 2px solid color-mix(in srgb, var(--army) 45%, var(--border));
+  border-radius: 8px;
+}
+
+.title-portrait + .title-portrait {
+  margin-left: -8px;
+}
+
+.title-portrait.to-move {
+  position: relative;
+  z-index: 1;
+  border-color: var(--army);
+}
+
+.title-portrait .sprite {
+  display: block;
+}
+
+.title-status {
+  min-height: 1.4em;
+  margin: 0;
+  padding: 0 6px;
+  color: var(--muted);
+}
+
+.title-status[data-tone='error'] {
+  color: var(--danger);
+}
+
+.title-hint {
+  position: absolute;
+  bottom: var(--hud-gap);
+  left: 50%;
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 640px) {
+  .title-column {
+    margin-inline: auto;
+  }
+
+  .title-backdrop::after {
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+  }
+
+  .title-name-main {
+    font-size: 34px;
+  }
+
+  .title-emblem {
+    width: 60px;
+    height: 60px;
+  }
+
+  .title-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 560px) {

@@ -6,6 +6,7 @@ import {
   chooseUnload,
   endTurn,
   openGameDialog,
+  openMainMenu,
   openNewGameDialog,
   resign,
   type UnitCommand,
@@ -125,6 +126,12 @@ function MapMenu() {
       label: 'New game…',
       icon: <Icon name="newGame" />,
       onSelect: openNewGameDialog,
+    },
+    {
+      key: 'mainMenu',
+      label: 'Main menu',
+      icon: <Icon name="mainMenu" />,
+      onSelect: openMainMenu,
     },
     {
       key: 'resign',

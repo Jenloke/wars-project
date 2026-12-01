@@ -85,6 +85,26 @@ export function summarize(slot: SlotId, document: unknown): SlotSummary {
   };
 }
 
+/**
+ * The newest save of a game still in progress: the one the main menu continues.
+ * Finished games are passed over, as are saves too damaged to have a day. Saves
+ * with the same time go to the earlier slot, so the autosave wins a tie.
+ */
+export function latestInProgress(summaries: readonly SlotSummary[]): SlotSummary | undefined {
+  let latest: SlotSummary | undefined;
+  let latestTime = -Infinity;
+  for (const summary of summaries) {
+    if (summary.winner !== null || summary.day < 1) continue;
+    const parsed = Date.parse(summary.savedAt);
+    const time = Number.isNaN(parsed) ? -Infinity : parsed;
+    if (latest === undefined || time > latestTime) {
+      latest = summary;
+      latestTime = time;
+    }
+  }
+  return latest;
+}
+
 /** Reads an index entry (a stored `SlotSummary`) without trusting its shape. */
 function summaryFromIndex(slot: SlotId, entry: unknown): SlotSummary {
   const winner = field(entry, 'winner');

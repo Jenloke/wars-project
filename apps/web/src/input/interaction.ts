@@ -18,7 +18,7 @@ import {
   type UnitId,
 } from '@tactics/engine';
 import { clampCamera, panToTile, zoomAt } from '../render/camera';
-import { autosave, ruleset, session } from '../session/game';
+import { autosave, ruleset, session, setGameAside } from '../session/game';
 import { IDLE_SELECTION, useUiStore, type DialogKind } from '../store/uiStore';
 
 /**
@@ -314,9 +314,23 @@ export function openGameDialog(): void {
   openDialog('saves');
 }
 
+/** Opens the save dialog to load a game only, for the main menu. */
+export function openLoadDialog(): void {
+  openDialog('load');
+}
+
 /** Opens the new game setup, dropping any half-finished order. */
 export function openNewGameDialog(): void {
   openDialog('newGame');
+}
+
+/**
+ * Leaves the game for the main menu, dropping any half-finished order. The game
+ * is autosaved on the way, and the menu's Continue picks it up as it was.
+ */
+export function openMainMenu(): void {
+  setGameAside();
+  useUiStore.setState({ ...IDLE_SELECTION, screen: 'title' });
 }
 
 /** Marks `dialog` closed, unless another dialog has replaced it meanwhile. */

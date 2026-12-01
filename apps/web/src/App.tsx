@@ -8,14 +8,13 @@ import { IntelPanel } from './ui/IntelPanel';
 import { Menus } from './ui/Menus';
 import { NewGameDialog } from './ui/NewGameDialog';
 import { GameOver, PowerBanner, TurnBanner } from './ui/Overlays';
+import { TitleScreen } from './ui/TitleScreen';
 
 /** The map fills the window; the HUD, menus and banners float over it. */
-export function App() {
+function GameScreen() {
   useKeyboardControls();
-  const dialogOpen = useUiStore((ui) => ui.dialogOpen);
-  const dialog = useUiStore((ui) => ui.dialog);
   return (
-    <div className="app">
+    <>
       <CommandBar />
       <main className="board">
         <GameCanvas />
@@ -26,7 +25,23 @@ export function App() {
       </main>
       <IntelPanel />
       <GameOver />
-      {dialogOpen && (dialog === 'newGame' ? <NewGameDialog /> : <GameDialog />)}
+    </>
+  );
+}
+
+/**
+ * The page: the main menu, which it opens on, or the game, and the dialogs
+ * either can open. The dialogs stay mounted across the switch, since starting
+ * or loading a game from one changes the screen before it closes.
+ */
+export function App() {
+  const screen = useUiStore((ui) => ui.screen);
+  const dialogOpen = useUiStore((ui) => ui.dialogOpen);
+  const dialog = useUiStore((ui) => ui.dialog);
+  return (
+    <div className="app">
+      {screen === 'title' ? <TitleScreen /> : <GameScreen />}
+      {dialogOpen && (dialog === 'newGame' ? <NewGameDialog /> : <GameDialog mode={dialog} />)}
     </div>
   );
 }

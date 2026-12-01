@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" shape-rendering="crispEdges">
+  <polygon points="10,5 43,24 10,43" fill="#ffd23f"/>
+  <polygon points="10,5 43,24 21,24" fill="#ffe680"/>
+  <polygon points="21,24 43,24 10,43" fill="#d99a1e"/>
+</svg>

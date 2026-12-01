@@ -1,18 +1,17 @@
 import { canActivatePower, type GameState } from '@tactics/engine';
 import { useLayoutEffect, useRef } from 'react';
-import { activatePower, endTurn, openGameDialog, zoomBy } from '../input/interaction';
+import { activatePower, endTurn, openGameDialog, openMainMenu, zoomBy } from '../input/interaction';
 import { MAX_ZOOM, MIN_ZOOM } from '../render/camera';
 import { armiesOf, type Army } from '../session/armies';
 import { ruleset, session } from '../session/game';
 import { useUiStore, type Mode } from '../store/uiStore';
 import { armyStyle } from './armyStyle';
 import { useGameState } from './hooks';
-import type { IconName } from './icons';
 import { Portrait } from './Portrait';
 import { PowerGauge } from './PowerGauge';
 import { sideStats } from './sides';
 import { Icon } from './SpriteSvg';
-import { cycleTheme, THEME_LABELS, type ThemeChoice } from './theme';
+import { ThemeButton } from './ThemeButton';
 
 const HINTS: Readonly<Record<Mode, string>> = {
   idle: 'Select a unit or a base',
@@ -163,16 +162,9 @@ function Hint({ state }: { state: GameState }) {
   );
 }
 
-const THEME_ICONS = {
-  system: 'theme',
-  light: 'day',
-  dark: 'moon',
-} as const satisfies Record<ThemeChoice, IconName>;
-
 function Toolbar({ canOrder }: { canOrder: boolean }) {
   const mode = useUiStore((ui) => ui.mode);
   const zoom = useUiStore((ui) => ui.camera.zoom);
-  const themeChoice = useUiStore((ui) => ui.themeChoice);
   return (
     <div className="hud-tools" role="toolbar" aria-label="Game">
       <div className="hud-panel tool-group">
@@ -196,15 +188,7 @@ function Toolbar({ canOrder }: { canOrder: boolean }) {
         >
           <Icon name="zoomIn" />
         </button>
-        <button
-          type="button"
-          className="tool"
-          onClick={cycleTheme}
-          aria-label={THEME_LABELS[themeChoice]}
-          title={`${THEME_LABELS[themeChoice]} (click to change)`}
-        >
-          <Icon name={THEME_ICONS[themeChoice]} />
-        </button>
+        <ThemeButton />
         <button
           type="button"
           className="tool"
@@ -213,6 +197,15 @@ function Toolbar({ canOrder }: { canOrder: boolean }) {
           title="Save and load"
         >
           <Icon name="save" />
+        </button>
+        <button
+          type="button"
+          className="tool"
+          onClick={openMainMenu}
+          aria-label="Main menu"
+          title="Main menu"
+        >
+          <Icon name="mainMenu" />
         </button>
       </div>
       <button

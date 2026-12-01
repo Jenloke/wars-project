@@ -1,48 +1,17 @@
-import { factions, readSave } from '@tactics/content';
+import { readSave } from '@tactics/content';
 import type { RestoredGame } from '@tactics/engine';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { closeDialog, openNewGameDialog } from '../input/interaction';
 import { downloadSave, readSaveFile } from '../saves/saveFiles';
 import { SLOT_IDS, SLOT_LABELS, type SlotId, type SlotSummary } from '../saves/saveStore';
-import { armiesFor } from '../session/armies';
 import { ruleset, saveStore, savesPersist, session } from '../session/game';
 import { confirmReplace } from './confirmReplace';
+import { describeProgress, formatSavedAt } from './saveSummary';
 import { Icon } from './SpriteSvg';
 
 interface Status {
   readonly tone: 'info' | 'error';
   readonly text: string;
-}
-
-const savedAtFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-});
-
-/** Army names of a saved game's sides. Saves from before commanders have none. */
-function armyNames(summary: SlotSummary): string[] {
-  const commanders = summary.commanders.map((id) =>
-    Math.max(
-      0,
-      ruleset.commanders.findIndex((commander) => commander.id === id),
-    ),
-  );
-  return armiesFor(ruleset, commanders).map((army) => army.name);
-}
-
-function describeProgress(summary: SlotSummary): string {
-  const names = armyNames(summary);
-  const name = (seat: number) => names[seat] ?? factions[seat]?.name ?? `Player ${seat + 1}`;
-  const progress =
-    summary.winner === null
-      ? `${name(summary.activePlayer)} to move`
-      : `${name(summary.winner)} won`;
-  return `${summary.mapName} · Day ${summary.day} · ${progress}`;
-}
-
-function formatSavedAt(savedAt: string): string {
-  const time = Date.parse(savedAt);
-  return Number.isNaN(time) ? 'Unknown time' : savedAtFormat.format(time);
 }
 
 function errorMessage(error: unknown): string {
@@ -53,11 +22,20 @@ function now(): string {
   return new Date().toISOString();
 }
 
+interface GameDialogProps {
+  /**
+   * `saves` saves, loads and exports the game on screen; `load` only loads a
+   * game, from a slot or a file, for the main menu where no game is on screen.
+   */
+  readonly mode: 'saves' | 'load';
+}
+
 /**
  * Save slots, file export and import, and new game. A native modal `<dialog>`, so
  * the browser traps focus, closes it on Escape and makes the map inert behind it.
  */
-export function GameDialog() {
+export function GameDialog({ mode }: GameDialogProps) {
+  const saving = mode === 'saves';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [slots, setSlots] = useState<readonly SlotSummary[]>(() => saveStore.list());
@@ -72,8 +50,9 @@ export function GameDialog() {
   const refresh = () => setSlots(saveStore.list());
   const report = (tone: Status['tone'], text: string) => setStatus({ tone, text });
 
-  const replaceGame = (game: RestoredGame) => {
-    if (!confirmReplace()) return;
+  /** Puts `game` in play, from a slot or (with no `slot`) a file. */
+  const replaceGame = (game: RestoredGame, slot?: SlotId) => {
+    if (!confirmReplace(slot)) return;
     session.load(game);
     close();
   };
@@ -104,7 +83,7 @@ export function GameDialog() {
       report('error', `${SLOT_LABELS[slot]} could not be loaded. ${errorMessage(error)}`);
       return;
     }
-    replaceGame(game);
+    replaceGame(game, slot);
   };
 
   const remove = (slot: SlotId) => {
@@ -142,10 +121,10 @@ export function GameDialog() {
       ref={dialogRef}
       className="game-dialog"
       aria-labelledby="game-dialog-title"
-      onClose={() => closeDialog('saves')}
+      onClose={() => closeDialog(mode)}
     >
       <header className="dialog-header">
-        <h2 id="game-dialog-title">Save and load</h2>
+        <h2 id="game-dialog-title">{saving ? 'Save and load' : 'Load game'}</h2>
         <button type="button" className="icon-button" onClick={close} aria-label="Close">
           <Icon name="close" mono />
         </button>
@@ -176,7 +155,7 @@ export function GameDialog() {
                 )}
               </div>
               <div className="slot-actions">
-                {slot !== 'auto' && (
+                {saving && slot !== 'auto' && (
                   <button
                     type="button"
                     className="with-icon"
@@ -218,10 +197,12 @@ export function GameDialog() {
       </p>
 
       <footer className="dialog-footer">
-        <button type="button" className="with-icon" onClick={exportFile}>
-          <Icon name="export" />
-          Export to file
-        </button>
+        {saving && (
+          <button type="button" className="with-icon" onClick={exportFile}>
+            <Icon name="export" />
+            Export to file
+          </button>
+        )}
         <button type="button" className="with-icon" onClick={() => fileRef.current?.click()}>
           <Icon name="import" />
           Import file…
@@ -233,10 +214,12 @@ export function GameDialog() {
           hidden
           onChange={(event) => void importFile(event)}
         />
-        <button type="button" className="primary with-icon" onClick={openNewGameDialog}>
-          <Icon name="newGame" mono />
-          New game…
-        </button>
+        {saving && (
+          <button type="button" className="primary with-icon" onClick={openNewGameDialog}>
+            <Icon name="newGame" mono />
+            New game…
+          </button>
+        )}
       </footer>
     </dialog>
   );

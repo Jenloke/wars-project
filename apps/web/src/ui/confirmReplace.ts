@@ -1,13 +1,21 @@
-import { session } from '../session/game';
+import type { SlotId } from '../saves/saveStore';
+import { saveStore, session } from '../session/game';
 
 /**
- * Asks before discarding a game in progress that has moves in it. A finished
- * game, or one nobody has moved in yet, is replaced without asking.
+ * Asks before discarding a game in progress that has moves in it: the session's
+ * game, or the autosaved one, which is what the main menu would continue after
+ * a reload. A finished game, one nobody has moved in yet, or the autosave when
+ * it is the save being `loading`, is replaced without asking.
  */
-export function confirmReplace(): boolean {
+export function confirmReplace(loading?: SlotId): boolean {
+  const current = session.actionCount > 0 && session.getState().status.kind === 'playing';
+  const autosaved =
+    loading !== 'auto' &&
+    saveStore
+      .list()
+      .some((save) => save.slot === 'auto' && save.winner === null && save.actionCount > 0);
   return (
-    session.actionCount === 0 ||
-    session.getState().status.kind !== 'playing' ||
-    window.confirm('Replace the current game? Moves not saved to a slot or file will be lost.')
+    (!current && !autosaved) ||
+    window.confirm('Replace the game in progress? Moves not saved to a slot or file will be lost.')
   );
 }

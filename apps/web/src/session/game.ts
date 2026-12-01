@@ -1,8 +1,16 @@
 import { DEFAULT_MAP_ID, maps, readSave, ruleset as rawRuleset } from '@tactics/content';
 import { compileRuleset, type ControllerKind, type RestoredGame } from '@tactics/engine';
 import { startAutosave } from '../saves/autosave';
-import { MemoryStorage, openBrowserStorage, SaveStore } from '../saves/saveStore';
-import { useUiStore } from '../store/uiStore';
+import {
+  latestInProgress,
+  MemoryStorage,
+  openBrowserStorage,
+  SaveStore,
+  SLOT_LABELS,
+  summarize,
+  type SlotSummary,
+} from '../saves/saveStore';
+import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
 import { AiController } from './aiController';
 import { GameSession, newGameRecord, type ControllerFactory } from './gameSession';
 import { LocalController } from './localController';
@@ -36,13 +44,13 @@ export const savesPersist = browserStorage !== null;
 export const saveStore = new SaveStore(browserStorage ?? new MemoryStorage());
 
 /**
- * Resolves once the board can show another computer move: the last action has
- * finished animating and no dialog covers the map.
+ * Resolves once the board can show another computer move: the game is on
+ * screen, the last action has finished animating and no dialog covers the map.
  */
 function boardReady(): Promise<void> {
   const isReady = () => {
-    const { animating, dialogOpen } = useUiStore.getState();
-    return !animating && !dialogOpen;
+    const { screen, animating, dialogOpen } = useUiStore.getState();
+    return screen === 'game' && !animating && !dialogOpen;
   };
   if (isReady()) return Promise.resolve();
   return new Promise((resolve) => {
@@ -57,17 +65,8 @@ function boardReady(): Promise<void> {
 const controllers: ControllerFactory = (kind) =>
   kind === 'ai' ? new AiController({ ready: boardReady }) : new LocalController();
 
-/** Resumes the autosaved game if it is still in progress, so a refresh loses nothing. */
-function resumeOrStart(): RestoredGame {
-  const text = saveStore.read('auto');
-  if (text !== null) {
-    try {
-      const game = readSave(text, ruleset);
-      if (game.state.status.kind === 'playing') return game;
-    } catch (error) {
-      console.warn('The autosave could not be resumed; starting a new game.', error);
-    }
-  }
+/** A game for the session to hold until the main menu starts or loads one. */
+function placeholderGame(): RestoredGame {
   const map = maps.get(DEFAULT_MAP_ID);
   return newGameRecord(
     ruleset,
@@ -78,9 +77,83 @@ function resumeOrStart(): RestoredGame {
   );
 }
 
-/** The single running game for this page. */
-export const session = new GameSession(ruleset, resumeOrStart(), controllers);
+/**
+ * The single running game for this page. The page opens on the main menu, so
+ * it starts with a placeholder that is never shown: its first seat is played
+ * on this device, so it waits for orders, and it is never autosaved, since
+ * only actions and loads trigger the autosave.
+ */
+export const session = new GameSession(ruleset, placeholderGame(), controllers);
 export const autosave = startAutosave(session, saveStore);
+
+/** When the game was left for the main menu while still in progress, else null. */
+let setAsideAt: string | null = null;
+
+// Starting or loading a game, from any menu or dialog, puts it on screen with
+// nothing selected and the cursor on the new map.
+session.onReset(() => {
+  setAsideAt = null;
+  const tiles = session.getState().terrain.length;
+  useUiStore.setState({
+    ...IDLE_SELECTION,
+    screen: 'game',
+    animating: false,
+    cursor: Math.min(useUiStore.getState().cursor, tiles - 1),
+  });
+});
+
+/** True while the main menu holds a game that was left in progress. */
+export function isGameSetAside(): boolean {
+  return setAsideAt !== null;
+}
+
+/**
+ * Leaves the game on screen for the main menu. It is autosaved at once, so
+ * nothing is lost if the page closes, and a game still in progress is kept for
+ * Continue to pick up as it was.
+ */
+export function setGameAside(): void {
+  autosave.flush();
+  setAsideAt = session.getState().status.kind === 'playing' ? new Date().toISOString() : null;
+}
+
+/**
+ * The game the main menu's Continue resumes: the one left for the menu, else
+ * the newest save of a game in progress, autosave or slot. Undefined if none.
+ */
+export function continueTarget(): SlotSummary | undefined {
+  if (setAsideAt !== null) return summarize('auto', session.toSave(setAsideAt));
+  return latestInProgress(saveStore.list());
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Resumes the game Continue offers. A game left for the menu comes back as it
+ * was, even if its autosave could not be written; any other is loaded from its
+ * slot. Throws, with a message written for players, if that fails.
+ */
+export function continueGame(): void {
+  if (setAsideAt !== null) {
+    setAsideAt = null;
+    useUiStore.setState({ screen: 'game' });
+    return;
+  }
+  const target = latestInProgress(saveStore.list());
+  if (target === undefined) throw new Error('There is no game in progress to continue.');
+  const label = SLOT_LABELS[target.slot];
+  const text = saveStore.read(target.slot);
+  if (text === null) throw new Error(`${label} is empty.`);
+  let game: RestoredGame;
+  try {
+    game = readSave(text, ruleset);
+  } catch (error) {
+    throw new Error(`${label} could not be loaded. ${errorMessage(error)}`, { cause: error });
+  }
+  session.load(game);
+}
 
 /**
  * Starts a new game on `mapId`, with `seats` saying who plays each player slot

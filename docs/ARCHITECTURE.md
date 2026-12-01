@@ -73,7 +73,7 @@ packages/
       index.ts               # public API: ruleset, map registry, readSave
     test/
   sprites/
-    src/svg/{terrain,building,unit,portrait,ui,fx}/*.svg
+    src/svg/{terrain,building,unit,portrait,icon,title,ui,fx}/*.svg
     src/palette.ts           # shared palette + team placeholders -> faction ramps
     src/svg.ts               # parse one SVG frame into polygons, enforcing the art rules
     src/raster.ts            # scanline polygon fill at any size, with recolour and shade
@@ -87,7 +87,7 @@ apps/
       store/                 # zustand: UI state only
       session/               # GameSession: game record + action loop; controllers; armies
       saves/                 # local storage slots, autosave, file export/import
-      ui/                    # React DOM: menus, panels, HUD
+      ui/                    # React DOM: main menu, map menus, panels, HUD, dialogs
       App.tsx  main.tsx
 ```
 
@@ -573,8 +573,10 @@ interface SaveData {
   (`tactics.saves.index`) so listing reads one short value instead of parsing every
   save. A lost index is rebuilt from the saves. A refused write (storage full) keeps the
   previous save. If storage is blocked, slots fall back to memory and the dialog says so.
-- **Autosave** writes 400 ms after the last action, and immediately when the page is
-  hidden or closed. On startup an in-progress autosave is verified and resumed.
+- **Autosave** writes 400 ms after the last action, immediately when the page is
+  hidden or closed, and when the game is left for the main menu. The page no longer
+  resumes it on its own: it opens on the main menu, whose Continue verifies and loads
+  the newest save of a game in progress, autosave or slot (section 9).
 - **Files**: export downloads compact JSON named `<mapId>-day-<n>-<date>.json`; import
   refuses files over 8 MB before reading them.
 - **Cost**: saving is one `JSON.stringify`; loading is one replay of the log plus two
@@ -735,7 +737,10 @@ Sprites are vector art all the way to the screen: there is no build step and no 
     in both themes, since the colours carry their meaning; instead each is drawn over its
     silhouette stroked in the theme's `--icon-edge` colour (dark on light panels, a faint
     light rim on dark ones), so an icon that is mostly white or mostly grey still shows.
-    Icons drawn `mono`, and unit and terrain art, have no edge.
+    Icons drawn `mono`, and unit and terrain art, have no edge. The main menu's emblem
+    is `title.emblem`, which is also the browser tab's icon (`ui/favicon.ts` writes it out
+    as an SVG data URL at startup, so replacing the sprite changes both), and its
+    backdrop is a whole map drawn from the same sprites as one SVG (section 9).
 
 ## 9. Renderer and UI
 
@@ -761,7 +766,8 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   turn began.
 - **Zustand (UI only)**: cursor, interaction mode (`idle | moving | actionMenu |
 targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable set,
-  previewed path, which dialog is open (save and load, or new game), and camera. Game
+  previewed path, which screen is showing (main menu or game), which dialog is open
+  (save and load, load only, or new game), and camera. Game
   state lives in
   `GameSession`, not in the store; React subscribes to it through
   `useSyncExternalStore`.
@@ -795,10 +801,33 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
   commander's portrait announces every activation, the computer's included. The unit
   card shows Move and Range as the unit's commander changes them, green when raised and
   red when lowered, with the unit's own value beside them.
+- **Main menu** (`ui/TitleScreen.tsx`): the page opens on it rather than on a game. Its
+  panels are drawn like the HUD's, with the same panel, item and hint styles and icons,
+  and float over a map drawn as one SVG from the board's sprites: `ui/mapScene.ts` lays
+  the map out with the renderer's terrain planning and the content visuals, and
+  `ui/MapSvg.tsx` writes each sprite once as a `<symbol>` and places it per tile, units
+  swapping idle frames. Behind the menu is the game just left, as it stands, or else a
+  random map at the start with a unit on each building a side owns that builds units.
+  - _Continue_ resumes the game left for the menu as it was, without reloading it, so
+    nothing is lost if its autosave could not be written; otherwise it loads the newest
+    save of a game in progress, autosave or slot (`latestInProgress`: finished games and
+    saves without a day are skipped, and a tie goes to the earlier slot). It shows the
+    map, day and side to move, where and when it was saved, and each side's commander,
+    and is disabled when there is nothing to continue.
+  - _New game_ and _Load game_ open the existing dialogs, the save dialog in a load-only
+    mode with no saving or exporting. Arrow keys move between the items.
+  - The toolbar, the Command menu (E) and the game over card return to the menu.
+    Leaving autosaves at once and drops any half-finished order, and the computer waits
+    while the menu is up (`boardReady` also requires the game on screen).
+  - At startup the session holds a placeholder game that is never shown or autosaved.
+    Starting or loading any game, from the menu or a dialog, puts it on screen. Replacing
+    a game asks first if the game on screen, or the autosaved one, is in progress with
+    moves in it, unless the save being loaded is the autosave itself.
 - **Layout**: the canvas fills the window and the HUD floats over it; clicks between its
   panels reach the map. Positions come from pure functions in `ui/hudLayout.ts`.
   - _Command bar_ (top): the commanders card, a hint for the current step, and icon
-    buttons for zoom, save and load, and end turn. Its height is the board's top inset.
+    buttons for zoom, the theme, save and load, the main menu, and end turn. Its height
+    is the board's top inset.
     The commanders card has the day and a row per side, the side to move highlighted:
     portrait, army and commander, funds and income, properties and units (`ui/sides.ts`),
     and the power meter. A defeated side stays listed, struck through.
