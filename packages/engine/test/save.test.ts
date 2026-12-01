@@ -117,7 +117,7 @@ describe('save and load', () => {
     const save = createSave(rules, playedGame(1), SAVED_AT);
     expect(save).toMatchObject({
       format: 'tactics-save',
-      version: 3,
+      version: 4,
       rulesetId: 'test',
       savedAt: SAVED_AT,
     });

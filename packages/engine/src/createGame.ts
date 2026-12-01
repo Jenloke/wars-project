@@ -16,6 +16,12 @@ export interface PlayerSetup {
   readonly controller: ControllerKind;
   /** Commander ID. Defaults to the ruleset's no-op commander. */
   readonly commander?: string | undefined;
+  /**
+   * For a computer seat, the ID of the playstyle it plays with. The rules never
+   * read it; it is kept with the game so a loaded game is played the same way.
+   * Computer seats without one play the default style.
+   */
+  readonly aiStyle?: string | undefined;
 }
 
 export interface GameSetup {
