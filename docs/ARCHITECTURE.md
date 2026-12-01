@@ -50,12 +50,14 @@ packages/
     src/
       chooseAction.ts        # entry point: the next action for the active player
       board.ts               # per-decision read of the position: threats, danger
-      plan.ts                # capture assignments, property values
+      plan.ts                # capture assignments, rides, property values
       tactics.ts             # attack, capture and supply scoring
-      movement.ts            # roles, goal fields, best tile to move to, dive or surface
+      goals.ts               # goal fields: fight, retreat, support, march, standby
+      movement.ts            # roles, best tile to move to, boarding, dive or surface
+      transport.ts           # rides: where to meet, how long, where to unload
       fuel.ts                # how far home to refuel, when to turn back
-      production.ts          # what to build, to counter the enemy army
-      distance.ts            # terrain-only Dijkstra fields
+      production.ts          # what to buy across all buildings, and when to save
+      distance.ts            # terrain-only Dijkstra fields, kept per game
       profile.ts             # tuning weights (DEFAULT_PROFILE)
     test/
   content/                   # data + zod schemas. Depends on engine types only.
@@ -603,19 +605,26 @@ actions go through the reducer, the log and saves like anyone else's.
    - _Capture_: the property's value (days of income, more for bases, HQs and enemy
      property) if it finishes this turn, else a share for the progress made. Taking an
      enemy HQ wins.
-   - _Supply_: what the refill is worth to adjacent friends low on fuel or ammo.
-2. **Movement.** Each unmoved unit gets a role and a goal field (terrain-only Dijkstra
-   to the goal): repair when worn down, walk to its assigned property, close in on
-   enemies it can hurt (artillery aims for its range band), escort friends, march on
-   enemy property, or step off a base it blocks. It moves to the reachable tile that
-   best trades progress against danger, terrain cover, a free base and guarding a
-   threatened HQ. Units nearest their goals move first.
-3. **Production.** At the free base nearest the enemy, the unit with the best value
-   against the enemy army: what it should take off that army over its life (damage per
-   engagement, either side starting it, divided by the share of its own HP it loses),
-   less its price and a penalty for types the army already has many of. Capturers are
-   kept while properties are unclaimed; funds are split across free bases.
-4. **End turn.**
+   - _Supply_: what the refill is worth to adjacent friends low on fuel or ammo. A
+     loaded transport finishes its journey first.
+   - Aircraft and ships only act from a tile they could still get home from after a
+     night out.
+2. **Boarding and unloading.** A passenger steps aboard the transport it is to ride
+   in when that transport is in reach, before the transport moves, so it can set off
+   the same turn. A loaded transport drops cargo that should get off (see _Transports_).
+3. **Movement.** Each unmoved unit gets a role and a goal field (terrain-only Dijkstra
+   to the goal): repair when worn down (or refill when only short of fuel or ammo),
+   carry cargo or pick up a passenger (transports), walk to a pick-up (passengers), walk
+   to its assigned property, close in on enemies it can hurt (artillery aims for its
+   range band), escort friends (supply units), stay near units it could carry (idle
+   transports), march on enemy property, or step off a base it blocks. It moves to the
+   reachable tile that best trades progress against danger, terrain cover, a free base,
+   a property a capturer of ours is heading for, and guarding a threatened HQ. Aircraft
+   and ships that must refuel or be lost move first, the least fuel to spare first;
+   then units nearest their goals.
+4. **Production.** The best set of purchases across all free buildings for the funds
+   (see _Production_).
+5. **End turn.**
 
 Every step acts with a unit (which is then spent) or fills a base, so the turn always
 ends. Every candidate is checked with `applyAction` before it is returned.
@@ -628,8 +637,74 @@ part of our counterattack. A caution factor scales danger by the army value rati
 the stronger side presses on.
 
 **Capture plan** (`plan.ts`): capturers and unowned properties are paired cheapest
-first, by turns of walking less a priority for HQs, bases and enemy property, so each
-property gets one unit and a unit mid-capture keeps its property.
+first, by turns to get there less a priority, so each property gets one unit and a unit
+mid-capture keeps its property. Buildings that make units come first: one that builds
+units able to reach the fight is worth `productionPriority` turns of walking, and one
+that builds kinds of units none of our buildings can (a first port or airport) is worth
+`newProductionPriority` more, with matching income value, so a neutral airport is taken
+before a nearer city. A port that could only build ships stuck on a lake counts as a
+city. HQs and enemy property get a smaller priority, and property an enemy could fire on
+next turn costs a turn. A capturer with a long walk, or none (a city across the sea),
+may ride in a transport instead (see _Transports_).
+
+**Transports** (`transport.ts`): nothing names a unit; what carries what comes from the
+ruleset's transport data. A _transfer tile_ for a carrier and a cargo type is one both
+can enter, since cargo boards by stepping onto the carrier and gets off from where it
+stands: a lander loads tanks only at a beach or a port. A _ride field_ gives, per tile,
+what is left of a journey for a carrier standing there: the trip to a transfer tile
+beside the cargo's goal, plus the cargo's walk from there, counted at the carrier's pace
+(a seeded Dijkstra). Journeys are measured in turns until the passenger can act at its
+goal, so walking and riding compare directly.
+
+- _Who rides_: each decision, a capturer whose walk is longer than `minRideTurns` (or
+  impossible) rides if a transport with room gets it there at least `rideMargin` turns
+  sooner, and only to property no enemy that could hurt it can fire on. A unit with a
+  long or impossible way to a fight rides if it saves `fightRideMargin` turns, those
+  that save the most first. A unit already aboard goes on with its transport.
+- _Where they meet_: the transfer tile that gets the passenger to work soonest, counting
+  the turns until both can be there, then the ride. The passenger waits beside it, so
+  the transport can stand on it; our buildings that make units are left out.
+- _When cargo gets off_: once riding on would not get it there sooner, beside the tile
+  nearest its goal, and only if the drop is worth more than the transport and the
+  dropped units stand to lose there. A transport's danger counts its cargo, which is
+  lost with it. Cargo with no journey gets off wherever it safely can.
+- An idle unarmed transport stays near units it could carry instead of marching on the
+  enemy.
+
+**Supply**: a unit short of fuel or ammo, but not worn down, heads for the nearer of a
+property that refills it and a tile beside one of our supply units, while the supply
+unit comes to meet it; a supply unit refills whatever is beside it at the start of our
+turn, or at once with the supply order. Aircraft and ships always go home to a property,
+since a supply unit could move on or be lost before it refills them.
+
+**Production** (`production.ts`): each unit a free building can make is valued, in
+funds:
+
+- _Fighting_: what it should take off the enemy army over its life (damage per
+  engagement, either side starting it, divided by the share of its own HP it loses),
+  if it can get from that building to where it can fire on an enemy unit or property.
+- _Needs_: a capturer while we have fewer than `maxCapturers` and unclaimed property is
+  walkable from there; a transport for each unclaimed property nothing of ours can walk
+  to and no transport of ours could reach (`ferryValue` times the property's value), and
+  for the full worth of each unit that cannot walk to any fight; a supply unit for the
+  fuel and ammo our units far from a property are short of, and a little for a large army
+  that has none.
+- _Mix_: once the army has `mixFrom` armed units, a bonus for a class it has less of than
+  the profile's `mix` asks for (by default a fifth of its value in indirect fire), and a
+  penalty for types it already has many of.
+- _Exposure_: part of the danger on the building, since a new unit cannot move until
+  next turn.
+
+A unit is listed if it is worth more than `bankValue` times its price: funds in the bank
+count, but for less than a unit that repays them. A need one unit fills (a journey, a
+shortage) counts for one purchase only. Then the purchases worth the most together are
+chosen across all free buildings at once (a knapsack over the buildings, funds counted in
+steps of 100), so one expensive unit is bought when it beats several cheaper ones, and
+the first is built nearest the enemy. If a much stronger unit is at most `saveTurns` of
+income away, the AI holds back what it needs, when that unit, discounted by
+`saveDiscount` per turn, is worth more than what the held funds would buy now; never
+while capturers are still wanted. A building an aircraft or ship short of fuel may need to
+land on next turn is not built on.
 
 **Commanders**: the AI reads ranges and capture speed through the engine
 (`maxRangeOf`, `captureAmount`), so an enemy's longer-ranged artillery widens the threat
@@ -654,32 +729,35 @@ units a side on a 30x20 map is tested to finish within budget.
 
 - _Fuel_: a unit that would crash or sink turns for home once one more day out would leave
   it unable to reach an owned property that refuels it (the trip, each day's burn on the
-  way, and `fuelReserve`), and heading out it never stops where it could not get back
-  from. Owned properties that could repair a worn-down friend are reserved: units that
+  way, and `fuelReserve`), and it never stops, or attacks from, where it could not get
+  back from, coming home as well as going out; only one that cannot make it home from
+  anywhere does the best it can. Owned properties that could repair a worn-down friend are reserved: units that
   cannot be repaired there keep off them, units parked on one move first, and a unit that
   has come to repair is not shooed off a building that could build.
 - _Diving_: a unit that can dive ends each move dived when enemies that could hit it
   surfaced are in range and diving puts it out of their reach, and surfaced otherwise
   (diving burns fuel five times as fast), or when the dived burn would strand it.
-- _Production_ only counts units the map's properties can build, and only buys a unit
-  that can get from its building to where it can fire on an enemy unit or property (or,
-  for capturers, onto one), so a port on an enclosed lake buys nothing.
+- _Production_ only counts units the map's properties can build, and only values a unit
+  for fighting if it can get from its building to where it can fire on an enemy unit or
+  property (or, for capturers, onto one), so a port on an enclosed lake buys nothing.
 - _Cover_: aircraft are not credited with the terrain under them.
 
-On Tern Reach the computer playing itself fields copters, bombers and ships and, over 60
-days on every seed tried, loses none of them to fuel.
+On Tern Reach the computer playing itself fields transport copters, artillery,
+bombers, fighters and battleships, ferries capturers to the islets, and over eight seeds
+loses nothing to fuel and no unit aboard a transport.
 
 **In the web app** the `AiController` waits until the last move has finished
 animating and no dialog is open, then pauses 250 ms so a player can follow each move;
 the camera and cursor follow its actions. If the reducer ever refused one of its
 actions, it would end the turn rather than retry forever.
 
-**Not yet**: the AI does not load or unload transports (so it never builds landers or
-transport copters), join units, or save funds for a later build. It uses its power as
-soon as the meter is full rather than timing it. Mirror matches on a
-symmetric map tend toward long wars of attrition.
+**Not yet**: the AI does not join units. It uses its power as soon as the meter is full
+rather than timing it. It values rockets and missiles below artillery, so it rarely
+builds them. In mirror matches the side that moves first usually wins.
 
-**Cost**: a full 60-day self-play game on Tern Reach takes about 4 seconds.
+**Cost**: distance fields depend only on terrain and goals, so each is searched once per
+game and kept (up to 512 per map). A full 50-day self-play game on Tern Reach takes
+about a second.
 
 ## 8. Sprite pipeline
 

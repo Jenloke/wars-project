@@ -4,8 +4,8 @@ This document says what the automated test suite must cover, where each requirem
 is tested, and what is checked by hand instead. It applies to every phase: a phase is
 not finished until its requirements are listed here and their tests pass.
 
-Status: **Phases 1 to 5, and the compact HUD that precedes phase 6.** 299 tests in 37
-files, all passing.
+Status: **Phases 1 to 5, and the compact HUD, main menu and computer opponent work that
+precede phase 6.** 344 tests in 41 files, all passing.
 Architecture is in [ARCHITECTURE.md](ARCHITECTURE.md), commit rules in
 [COMMITS.md](COMMITS.md) and the product spec in [SPEC.md](SPEC.md).
 
@@ -60,7 +60,7 @@ Every commit must pass `pnpm typecheck`, `pnpm lint`, `pnpm format:check` and
 | `packages/engine`  | `test/*.test.ts` | `fixtures.ts`: a land-only `testRuleset`, an ASCII legend for test maps, `makeMap`, `makeGame`, `apply`/`reject`, `withUnit`, a scripted game for save tests, `deepFreeze`. `navalFixtures.ts`: `navalRuleset` with air, sea and lander move types, six naval and air units, and shoal, reef, port and airport terrain. |
 | `packages/content` | `test/*.test.ts` | `fixtures/save-v1.json`: a real save written by the phase 3 build, kept to prove old saves still load through every migration since.                                                                                                                                                                                    |
 | `packages/sprites` | `test/*.test.ts` | Inline SVG strings.                                                                                                                                                                                                                                                                                                     |
-| `packages/ai`      | `test/*.test.ts` | `fixtures.ts`: the shipped ruleset, `makeGame` from ASCII rows (plus `c`/`d` for owned cities), `destination` of an action, `unitAt`.                                                                                                                                                                                   |
+| `packages/ai`      | `test/*.test.ts` | `fixtures.ts`: the shipped ruleset, `makeGame` from ASCII rows (plus `c`/`d` for owned cities and `N` for a neutral base), `apply`, `playTurn`, `destination` of an action, `unitAt`.                                                                                                                                   |
 | `apps/web`         | `test/*.test.ts` | In-memory storage and fake controllers inside each test.                                                                                                                                                                                                                                                                |
 
 Test-map legend characters for the engine fixtures include `:` shoal, `*` reef,
@@ -121,6 +121,8 @@ A requirement with no automated test is listed in section 6 instead.
 | Cargo is chosen by unit ID, move type or tag                                                                                   | 4     |
 | A cargo rule that matches no unit fails when the ruleset compiles                                                              | 4     |
 | Cargo is lost with its transport                                                                                               | 1     |
+| Cargo goes with its transport when its side is defeated, whatever the unit ids                                                 | AI    |
+| Compiled units are matched by id, move type, tag, `direct` or `indirect`; a selector that names nothing matches nothing        | AI    |
 | Landers load and unload only from a shoal or port                                                                              | 4     |
 | Build creates a unit that waits a turn and charges funds; options list affordability; illegal builds are refused               | 1     |
 
@@ -272,6 +274,7 @@ data rather than on the shipped commanders.
 | Requirement                                                                                                                                    | File                 | Phase |
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ----- |
 | Terrain distances charge each tile entered, differ toward and away, mark cut-off tiles, take the nearest goal; range rings clip at the edge    | `distance.test.ts`   | 3     |
+| A distance field is searched once per game for the same goals, and never shared between maps                                                   | `distance.test.ts`   | AI    |
 | The threat map covers direct reach and indirect range bands, records enemy capturers, ignores defeated players                                 | `board.test.ts`      | 3     |
 | Danger is the expected loss in range, discounted for costly attackers, lower on better terrain                                                 | `board.test.ts`      | 3     |
 | Attack forecasts average luck and predict the counter; certain kills; no weapon gives null                                                     | `tactics.test.ts`    | 3     |
@@ -279,15 +282,27 @@ data rather than on the shipped commanders.
 | Captures in reach, finish captures in progress, take the enemy HQ over an attack                                                               | `tactics.test.ts`    | 3     |
 | Retreat to repair, artillery spacing, guard the HQ, repair on a base that could build, step off a blocked base, head for the assigned property | `movement.test.ts`   | 3     |
 | The capture plan gives near properties to near units, leaves badly damaged capturers out, skips occupied properties                            | `movement.test.ts`   | 3     |
+| Buildings that make units are taken before nearer cities, new kinds of building before one more base, safe property before contested           | `movement.test.ts`   | AI    |
+| Units keep off a property one of our capturers is heading for                                                                                  | `movement.test.ts`   | AI    |
+| Refills from a supply unit in reach; meets one out of reach rather than walk home; a worn-down unit still goes to a property                   | `supply.test.ts`     | AI    |
+| Aircraft short of fuel go home to a property, not to a supply unit                                                                             | `supply.test.ts`     | AI    |
+| Flies a capturer over the sea and sets it down by its city; ferries a tank by lander to another island; picks up a passenger beyond its reach  | `transport.test.ts`  | AI    |
+| Drives a capturer further than it could walk; walks when a ride saves no time                                                                  | `transport.test.ts`  | AI    |
+| Carries no capturer to property under enemy guns; keeps cargo aboard when dropping it would cost more than it gains                            | `transport.test.ts`  | AI    |
 | Builds capturers early, counters tanks and infantry, spends idle funds, splits funds between bases, builds nothing without a base or money     | `production.test.ts` | 3     |
+| Spends most of its funds on a bomber the enemy cannot hit; saves a turn for one, but not while there is property to capture                    | `production.test.ts` | AI    |
+| Adds indirect fire to an army that has none; builds nothing unarmed where it would be shot before it can move                                  | `production.test.ts` | AI    |
+| Builds a transport for a city nothing can walk to, only one per journey, none while one it has could make it; a lander for stranded tanks      | `production.test.ts` | AI    |
+| Builds a supply unit for an army out of ammo far from any property                                                                             | `production.test.ts` | AI    |
 | Expects only units the properties on the map can build                                                                                         | `production.test.ts` | 4     |
 | Builds no ships in a harbour that cannot reach the enemy; builds a battleship that can shell it                                                | `production.test.ts` | 4     |
 | Dives a sub an enemy could hit, surfaces when nothing can, surfaces to get home                                                                | `naval.test.ts`      | 4     |
 | Aircraft are not drawn to cover they do not get                                                                                                | `naval.test.ts`      | 4     |
 | Turns aircraft home in time, presses on with fuel to spare, never flies past the point of return                                               | `naval.test.ts`      | 4     |
+| Turns home instead of attacking from where it could not get back; lands under fire rather than crash; the airport goes to the aircraft in need | `naval.test.ts`      | AI    |
 | Clears an airport a damaged aircraft needs                                                                                                     | `naval.test.ts`      | 4     |
 | Plays Twin Fords against itself legally and deterministically                                                                                  | `game.test.ts`       | 3     |
-| Plays 60 days of Tern Reach, builds aircraft and loses none to fuel                                                                            | `game.test.ts`       | 4     |
+| Plays 60 days of Tern Reach: builds aircraft, a transport, indirect fire and a unit of 20000 or more; loads and unloads; loses none to fuel    | `game.test.ts`       | 4, AI |
 | Never reads the luck seed; only ends the turn once the game is over                                                                            | `game.test.ts`       | 3     |
 | Reads enemy indirect fire at the range their commander gives it; banks a capture its commander finishes in one turn                            | `commanders.test.ts` | 5     |
 | Activates its power as soon as the meter is full, and never without a power                                                                    | `commanders.test.ts` | 5     |
@@ -393,8 +408,6 @@ What a contributor adds:
 - Rendering, React components and input handling have no automated tests
   (section 6).
 - `SpriteCache` reuse across zoom and resize is checked only by hand.
-- The AI never uses transports, so there are no tests for it loading or
-  unloading units. Landers and transport copters are tested in the engine.
 - Hiding dived units from the opponent waits for fog of war, so it has no test.
 - Commander balance is measured by having the computer play every pairing, which is
   not a test: it changes with the AI. The AI uses its power as soon as the meter is full
