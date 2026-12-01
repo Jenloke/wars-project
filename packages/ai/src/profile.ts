@@ -135,6 +135,20 @@ export interface AiProfile {
    * `direct` or `indirect`), the share of the armed army's value it should have.
    */
   readonly mix: Readonly<Record<string, number>>;
+  /**
+   * How much the AI likes each class of unit, per unit selector: a multiplier on
+   * what a unit of that class is worth in a fight when deciding what to buy, and on
+   * the worth of capturing a building that makes such units. Classes it does not
+   * name count 1, and a unit in several named classes takes the product.
+   */
+  readonly bias: Readonly<Record<string, number>>;
+  /**
+   * Taste for expensive units (above 0) or cheap ones (below 0): a unit's worth in
+   * a fight is scaled by its price over a typical unit's, to this power.
+   */
+  readonly costBias: number;
+  /** Taste for fast units: worth scales by move points over a typical unit's, to this power. */
+  readonly speedBias: number;
   /** Worth of a unit, as a share of its price, per share of the army its class is short of. */
   readonly mixWeight: number;
   /** Armed units the army must have before its mix counts. */
@@ -242,6 +256,9 @@ export const DEFAULT_PROFILE: AiProfile = {
   saveTurns: 2,
   saveDiscount: 0.8,
   mix: { indirect: 0.2 },
+  bias: {},
+  costBias: 0,
+  speedBias: 0,
   mixWeight: 4,
   mixFrom: 4,
   maxCapturers: 6,

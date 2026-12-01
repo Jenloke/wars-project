@@ -11,6 +11,7 @@ import { underFire, unitValue, type Board } from './board';
 import { costsFrom, costsTo, FAR } from './distance';
 import { runningDry } from './fuel';
 import { fightGoal, marchGoal, type GoalCache } from './goals';
+import { buildingBias } from './preference';
 import { reachesFight } from './production';
 import {
   isCarrier,
@@ -79,14 +80,24 @@ export function productionGain(board: Board, tile: TileIndex): ProductionGain {
   return gain;
 }
 
-/** Funds-equivalent worth of owning the property on `tile`. */
+/** How much the profile likes the building on `tile`, by the units it makes. */
+function liking(board: Board, tile: TileIndex): number {
+  const { ruleset, state, profile } = board;
+  return buildingBias(ruleset, profile, ruleset.terrain[state.terrain[tile]!]!.builds);
+}
+
+/**
+ * Funds-equivalent worth of owning the property on `tile`. A building that makes
+ * units counts for more, scaled by how much the profile likes what it makes.
+ */
 export function propertyValue(board: Board, tile: TileIndex): number {
   const { ruleset, state, profile } = board;
   const terrain = ruleset.terrain[state.terrain[tile]!]!;
   let days = profile.captureIncomeDays;
   const gain = productionGain(board, tile);
-  if (gain !== 'none') days += profile.productionBonusDays;
-  if (gain === 'new') days += profile.newProductionDays;
+  const bonus = gain === 'none' ? 0 : liking(board, tile);
+  if (gain !== 'none') days += profile.productionBonusDays * bonus;
+  if (gain === 'new') days += profile.newProductionDays * bonus;
   if (terrain.isHq) days += profile.hqBonusDays;
   const owner = state.owner[tile]!;
   if (owner !== NO_OWNER && owner !== board.me) days *= profile.enemyPropertyFactor;
@@ -181,8 +192,9 @@ function priorityOf(board: Board, tile: TileIndex): number {
   let priority = 0;
   if (terrain.isHq) priority += profile.hqPriority;
   const gain = productionGain(board, tile);
-  if (gain !== 'none') priority += profile.productionPriority;
-  if (gain === 'new') priority += profile.newProductionPriority;
+  const bonus = gain === 'none' ? 0 : liking(board, tile);
+  if (gain !== 'none') priority += profile.productionPriority * bonus;
+  if (gain === 'new') priority += profile.newProductionPriority * bonus;
   if (state.owner[tile] !== NO_OWNER) priority += profile.enemyPropertyPriority;
   if (board.attackers[tile] !== undefined) priority -= profile.contestedPriority;
   return priority;
