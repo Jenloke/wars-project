@@ -27,7 +27,7 @@ export interface Plan {
   /** Property each capturing unit is heading for, including units aboard transports. */
   readonly captureTargets: ReadonlyMap<UnitId, TileIndex>;
   /** Capturable properties that no unit is heading for. */
-  readonly unclaimed: number;
+  readonly unclaimed: readonly TileIndex[];
   /** Units able to capture, including ones that are repairing or aboard. */
   readonly capturers: number;
   /** Journeys by transport, by passenger. */
@@ -348,9 +348,10 @@ export function makePlan(board: Board): Plan {
     if (list === undefined) ferries.set(ride.carrier, [ride]);
     else list.push(ride);
   }
+  const claimed = new Set(captureTargets.values());
   return {
     captureTargets,
-    unclaimed: targets.length - new Set(captureTargets.values()).size,
+    unclaimed: targets.filter((tile) => !claimed.has(tile)),
     capturers: capturers.length,
     rides,
     ferries,

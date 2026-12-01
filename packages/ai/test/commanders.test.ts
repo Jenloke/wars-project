@@ -117,13 +117,15 @@ describe('the AI and commanders', () => {
   });
 
   it("values what it builds by its commander's range and firepower", () => {
+    // Out of reach of the base, so the new unit is valued for the fight, not its first night.
     const tankArmy: PlacedUnit[] = [
-      { x: 7, y: 0, type: 'tank', owner: 1 },
-      { x: 7, y: 1, type: 'tank', owner: 1 },
-      { x: 6, y: 1, type: 'tank', owner: 1 },
+      { x: 11, y: 0, type: 'tank', owner: 1 },
+      { x: 11, y: 1, type: 'tank', owner: 1 },
+      { x: 10, y: 1, type: 'tank', owner: 1 },
     ];
     const builds = (ruleset: CompiledRuleset, commander: string | undefined) => {
-      const base = makeGame(ruleset, ['R.......', '........'], tankArmy, commander, undefined);
+      const rows = ['R...........', '............'];
+      const base = makeGame(ruleset, rows, tankArmy, commander, undefined);
       const state = {
         ...base,
         players: base.players.map((p, i) => ({ ...p, funds: i === 0 ? 8000 : 0 })),

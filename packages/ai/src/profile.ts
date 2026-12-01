@@ -119,12 +119,44 @@ export interface AiProfile {
   /** Most turns a ride is counted as saving, so a unit that could never walk there is not valued without limit. */
   readonly rideHorizon: number;
 
-  /** Largest multiple of an even split of funds across free bases one build may spend. */
-  readonly budgetShare: number;
+  /**
+   * Worth of a fund kept in the bank, against a fund spent on a unit. Below 1, so
+   * a unit that only just repays its price is still bought over idle funds.
+   */
+  readonly bankValue: number;
+  /** Share of the danger on its base counted against a unit about to be built there. */
+  readonly buildExposure: number;
+  /** Most turns the AI holds funds back to afford a stronger unit. */
+  readonly saveTurns: number;
+  /** Share of a unit's worth kept for each turn it has to wait to be bought. */
+  readonly saveDiscount: number;
+  /**
+   * The army make-up to build toward: per unit selector (a tag, move type, unit id,
+   * `direct` or `indirect`), the share of the armed army's value it should have.
+   */
+  readonly mix: Readonly<Record<string, number>>;
+  /** Worth of a unit, as a share of its price, per share of the army its class is short of. */
+  readonly mixWeight: number;
+  /** Armed units the army must have before its mix counts. */
+  readonly mixFrom: number;
   /** Capturing units kept in the field while properties remain unclaimed. */
   readonly maxCapturers: number;
   /** Worth, in days of income, of a new capturer while properties remain unclaimed. */
   readonly captureNeedDays: number;
+  /** Most transports kept for ferrying units. */
+  readonly maxCarriers: number;
+  /** Worth of a transport, as a multiple of each property it alone could take a capturer to. */
+  readonly ferryValue: number;
+  /** Worth of a transport, as a share of each unit it alone could take to the fight. */
+  readonly strandedValue: number;
+  /** Armed units for each supply unit the army keeps. */
+  readonly unitsPerSupply: number;
+  /** Turns from a property that would refill it beyond which a unit counts as far from supply. */
+  readonly supplyDistance: number;
+  /** Worth of a supply unit, as a share of the value of the fuel and ammo it would restore. */
+  readonly supplyBuildValue: number;
+  /** Worth, in days of income, of a first supply unit for an army big enough to need one. */
+  readonly supplyBaselineDays: number;
   /** Share of its engagements with direct units an indirect unit gets to start. */
   readonly indirectInitiative: number;
   /** Extra share of those engagements per tile of range its commander adds. */
@@ -205,9 +237,22 @@ export const DEFAULT_PROFILE: AiProfile = {
   fightRideMargin: 2,
   rideHorizon: 8,
 
-  budgetShare: 1.5,
+  bankValue: 0.8,
+  buildExposure: 0.5,
+  saveTurns: 2,
+  saveDiscount: 0.8,
+  mix: { indirect: 0.2 },
+  mixWeight: 4,
+  mixFrom: 4,
   maxCapturers: 6,
   captureNeedDays: 3,
+  maxCarriers: 2,
+  ferryValue: 2.5,
+  strandedValue: 0.5,
+  unitsPerSupply: 8,
+  supplyDistance: 2,
+  supplyBuildValue: 0.6,
+  supplyBaselineDays: 2.5,
   indirectInitiative: 0.5,
   rangeInitiative: 0.1,
   minAttrition: 0.05,

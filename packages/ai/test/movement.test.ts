@@ -103,7 +103,7 @@ describe('capture plan', () => {
     const plan = makePlan(readBoard(rules, state, DEFAULT_PROFILE));
     expect(plan.captureTargets.get(unitAt(state, 1, 0).id)).toBe(at(state, 0, 0));
     expect(plan.captureTargets.get(unitAt(state, 2, 0).id)).toBe(at(state, 10, 0));
-    expect(plan.unclaimed).toBe(0);
+    expect(plan.unclaimed).toHaveLength(0);
   });
 
   it('leaves badly damaged capturers out, unless they are mid-capture', () => {
@@ -118,7 +118,7 @@ describe('capture plan', () => {
     const plan = makePlan(readBoard(rules, capturing, DEFAULT_PROFILE));
     expect(plan.captureTargets.has(unitAt(state, 1, 0).id)).toBe(false);
     expect(plan.captureTargets.get(unitAt(state, 5, 0).id)).toBe(at(state, 5, 0));
-    expect(plan.unclaimed).toBe(1);
+    expect(plan.unclaimed).toHaveLength(1);
   });
 
   it('takes a building that makes units before a nearer city', () => {
