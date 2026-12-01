@@ -4,12 +4,27 @@
  * - `capture`: walk to the property it has been assigned.
  * - `fight`: close in on enemies it can hurt (direct fire).
  * - `artillery`: reach a tile from which enemies will be in range (indirect fire).
- * - `retreat`: return to an owned property to repair and resupply.
+ * - `retreat`: return to an owned property to repair and resupply, or to a supply unit.
  * - `support`: stay next to friendly units (supply carriers).
  * - `march`: head for enemy property when there is nothing else to do.
  * - `hold`: nowhere to go, but standing on a base that should be left free.
+ * - `board`: walk to where a transport will pick it up.
+ * - `pickup`: a transport going to pick up a passenger.
+ * - `ferry`: a transport taking its cargo to where it should get off.
+ * - `standby`: a transport with no passenger, staying near units it could carry.
  */
-export type Role = 'capture' | 'fight' | 'artillery' | 'retreat' | 'support' | 'march' | 'hold';
+export type Role =
+  | 'capture'
+  | 'fight'
+  | 'artillery'
+  | 'retreat'
+  | 'support'
+  | 'march'
+  | 'hold'
+  | 'board'
+  | 'pickup'
+  | 'ferry'
+  | 'standby';
 
 /**
  * Tuning for the computer opponent. These are play-style heuristics, not game
@@ -93,6 +108,13 @@ export interface AiProfile {
   /** Share of fuel or ammo below which a unit counts as needing supply. */
   readonly supplyNeed: number;
 
+  /** Turns of walking beyond which a unit looks for a ride in a transport. */
+  readonly minRideTurns: number;
+  /** Turns a ride must save over walking to be worth arranging. */
+  readonly rideMargin: number;
+  /** Most turns a ride is counted as saving, so a unit that could never walk there is not valued without limit. */
+  readonly rideHorizon: number;
+
   /** Largest multiple of an even split of funds across free bases one build may spend. */
   readonly budgetShare: number;
   /** Capturing units kept in the field while properties remain unclaimed. */
@@ -118,6 +140,10 @@ export const DEFAULT_PROFILE: AiProfile = {
     support: 0.3,
     march: 0.3,
     hold: 0,
+    board: 0.5,
+    pickup: 0.4,
+    ferry: 0.5,
+    standby: 0.2,
   },
   danger: {
     capture: 0.6,
@@ -127,6 +153,10 @@ export const DEFAULT_PROFILE: AiProfile = {
     support: 1,
     march: 0.6,
     hold: 1,
+    board: 0.6,
+    pickup: 1,
+    ferry: 1,
+    standby: 1.2,
   },
   minCaution: 0.5,
   maxCaution: 1.5,
@@ -164,6 +194,10 @@ export const DEFAULT_PROFILE: AiProfile = {
 
   supplyValue: 0.25,
   supplyNeed: 0.5,
+
+  minRideTurns: 2,
+  rideMargin: 1,
+  rideHorizon: 8,
 
   budgetShare: 1.5,
   maxCapturers: 6,

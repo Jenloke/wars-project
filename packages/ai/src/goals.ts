@@ -82,6 +82,40 @@ export function supportGoal(board: Board, moveType: number, cache: GoalCache): I
   });
 }
 
+/**
+ * Tiles beside `tile`, for a unit waiting to step onto a transport that will
+ * stand there: it must leave the tile itself free for the transport.
+ */
+export function besideGoal(board: Board, moveType: number, tile: TileIndex): Int32Array | null {
+  const { ruleset, state } = board;
+  const count = neighbours(tile, state.width, state.height, adjacent);
+  const goals: TileIndex[] = [];
+  for (let i = 0; i < count; i++) goals.push(adjacent[i]!);
+  return costsTo(ruleset, state, moveType, goals);
+}
+
+/**
+ * Tiles beside friends a transport of `carrierType` could take aboard, so an idle
+ * transport stays at hand instead of wandering toward the enemy.
+ */
+export function standbyGoal(
+  board: Board,
+  carrierType: number,
+  cache: GoalCache,
+): Int32Array | null {
+  return cached(cache, `standby:${carrierType}`, () => {
+    const { ruleset, state } = board;
+    const def = ruleset.units[carrierType]!;
+    const goals: TileIndex[] = [];
+    for (const friend of board.mine) {
+      if (def.carries[friend.type] !== 1 || ruleset.units[friend.type]!.capacity > 0) continue;
+      const count = neighbours(friend.pos, state.width, state.height, adjacent);
+      for (let i = 0; i < count; i++) goals.push(adjacent[i]!);
+    }
+    return goals.length > 0 ? costsTo(ruleset, state, def.moveType, goals) : null;
+  });
+}
+
 /** Enemy-owned properties, for units with nothing else to do. */
 export function marchGoal(board: Board, moveType: number, cache: GoalCache): Int32Array | null {
   return cached(cache, `march:${moveType}`, () => {

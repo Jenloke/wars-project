@@ -1,8 +1,11 @@
 import {
+  canLoadInto,
   defenceStars,
   isIndirect,
+  NO_TILE,
   pathTo,
   unitCost,
+  UNREACHABLE,
   type Action,
   type TileIndex,
   type Unit,
@@ -11,15 +14,18 @@ import { dangerAt, reachOf, standTiles, unitValue, type Board } from './board';
 import { costsTo } from './distance';
 import { fuelToReturn, runningDry } from './fuel';
 import {
+  besideGoal,
   fightGoal,
   leadsSomewhere,
   marchGoal,
   retreatGoal,
+  standbyGoal,
   supportGoal,
   type GoalCache,
 } from './goals';
 import { isWornDown, needsRepair, type Plan } from './plan';
 import type { Role } from './profile';
+import { findUnload } from './transport';
 
 /** Where a unit is heading when it has nothing to attack or capture. */
 export interface Orders {
@@ -29,10 +35,12 @@ export interface Orders {
 }
 
 /**
- * Picks a unit's role, in order: repair when worn down, walk to its assigned
- * property, close in on enemies, escort friends (supply units), march on enemy
- * property, and finally step off a base it is blocking. Null if it has nowhere
- * useful to go.
+ * Picks a unit's role, in order: repair when worn down; for a transport, carry its
+ * cargo on or go to pick up a passenger; for a passenger, walk to where it will be
+ * picked up; walk to its assigned property, close in on enemies, escort friends
+ * (supply units), stay near units it could carry (idle transports), march on
+ * enemy property, and finally step off a base it is blocking. Null if it has
+ * nowhere useful to go.
  */
 export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache): Orders | null {
   const { ruleset, state } = board;
@@ -41,6 +49,24 @@ export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache
   if (needsRepair(board, unit)) {
     const goal = retreatGoal(board, unit, !isWornDown(board, unit));
     if (leadsSomewhere(goal, unit.pos)) return { role: 'retreat', goal };
+  }
+  const ferry = plan.ferries.get(unit.id);
+  if (ferry !== undefined) {
+    // Cargo aboard comes first: the journey that ends soonest.
+    let aboard = null;
+    for (const ride of ferry) {
+      if (unit.cargo.includes(ride.passenger) && (aboard === null || ride.turns < aboard.turns)) {
+        aboard = ride;
+      }
+    }
+    if (aboard !== null) return { role: 'ferry', goal: aboard.ride };
+    const goal = costsTo(ruleset, state, def.moveType, [ferry[0]!.meet]);
+    if (leadsSomewhere(goal, unit.pos)) return { role: 'pickup', goal };
+  }
+  const ride = plan.rides.get(unit.id);
+  if (ride !== undefined) {
+    const goal = besideGoal(board, def.moveType, ride.meet);
+    if (leadsSomewhere(goal, unit.pos)) return { role: 'board', goal };
   }
   const target = plan.captureTargets.get(unit.id);
   if (target !== undefined) {
@@ -57,7 +83,13 @@ export function ordersFor(board: Board, plan: Plan, unit: Unit, cache: GoalCache
     const goal = supportGoal(board, def.moveType, cache);
     if (leadsSomewhere(goal, unit.pos)) return { role: 'support', goal };
   }
-  const goal = marchGoal(board, def.moveType, cache);
+  // A transport with nothing to carry and no gun has no business at the front.
+  const idleCarrier = def.capacity > 0 && def.maxRange === 0;
+  if (idleCarrier) {
+    const goal = standbyGoal(board, unit.type, cache);
+    if (leadsSomewhere(goal, unit.pos)) return { role: 'standby', goal };
+  }
+  const goal = idleCarrier ? null : marchGoal(board, def.moveType, cache);
   if (leadsSomewhere(goal, unit.pos)) return { role: 'march', goal };
   // Nowhere to go, but a unit left on a base stops it building.
   const terrain = ruleset.terrain[state.terrain[unit.pos]!]!;
@@ -205,8 +237,34 @@ export function bestMove(
 }
 
 /**
+ * A passenger stepping aboard the transport it is to ride in, if that transport
+ * is within its reach. Boarding comes before the transport moves, so a transport
+ * that has not moved yet can set off with it the same turn.
+ */
+function findBoarding(
+  board: Board,
+  plan: Plan,
+  isLegal: (action: Action) => boolean,
+): Action | null {
+  const { ruleset, state } = board;
+  for (const [id, ride] of plan.rides) {
+    const passenger = state.units[id]!;
+    if (passenger.pos === NO_TILE || passenger.moved) continue;
+    const carrier = state.units[ride.carrier];
+    if (carrier === undefined || carrier.pos === NO_TILE) continue;
+    if (!canLoadInto(ruleset, passenger, carrier)) continue;
+    const field = reachOf(board, passenger);
+    if (field.cost[carrier.pos] === UNREACHABLE) continue;
+    const action: Action = { type: 'Load', unit: id, path: pathTo(field, carrier.pos, []) };
+    if (isLegal(action)) return action;
+  }
+  return null;
+}
+
+/**
  * The next repositioning move, or null when every unit is where it wants to be.
- * Units nearest their goals move first, clearing the way for those behind.
+ * Passengers board first and transports drop off cargo that should get off; then
+ * units nearest their goals move first, clearing the way for those behind.
  */
 export function findMove(
   board: Board,
@@ -214,6 +272,14 @@ export function findMove(
   isLegal: (action: Action) => boolean,
 ): Action | null {
   const { ruleset, state } = board;
+  const boarding = findBoarding(board, plan, isLegal);
+  if (boarding !== null) return boarding;
+  for (const unit of board.mine) {
+    if (unit.moved || unit.cargo.length === 0) continue;
+    const unload = findUnload(board, plan.rides, unit);
+    if (unload !== null && isLegal(unload)) return unload;
+  }
+
   const cache: GoalCache = new Map();
   const funds = state.players[board.me]!.funds;
   let cheapest = Infinity;

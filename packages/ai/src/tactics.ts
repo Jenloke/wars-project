@@ -218,7 +218,8 @@ export function findTactics(board: Board): Tactic[] {
           });
         }
       }
-      if (def.canSupply) {
+      // A transport with cargo aboard has a journey to finish first.
+      if (def.canSupply && unit.cargo.length === 0) {
         const score = supplyScore(board, unit, tile);
         if (score > 0) {
           tactics.push({

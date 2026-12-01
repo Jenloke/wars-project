@@ -1,17 +1,39 @@
-import { hpPips, NO_OWNER, NO_UNIT, type TileIndex, type Unit, type UnitId } from '@tactics/engine';
-import type { Board } from './board';
-import { costsFrom, FAR } from './distance';
+import {
+  hpPips,
+  NO_OWNER,
+  NO_TILE,
+  NO_UNIT,
+  type TileIndex,
+  type Unit,
+  type UnitId,
+} from '@tactics/engine';
+import { unitValue, type Board } from './board';
+import { costsFrom, costsTo, FAR } from './distance';
 import { runningDry } from './fuel';
+import { fightGoal, marchGoal, type GoalCache } from './goals';
 import { reachesFight } from './production';
+import {
+  isCarrier,
+  paceOf,
+  planMeeting,
+  rideField,
+  turnsAboard,
+  walkTurns,
+  type Ride,
+} from './transport';
 
 /** Decisions that span the whole army, made once per position. */
 export interface Plan {
-  /** Property each capturing unit is heading for. */
+  /** Property each capturing unit is heading for, including units aboard transports. */
   readonly captureTargets: ReadonlyMap<UnitId, TileIndex>;
   /** Capturable properties that no unit is heading for. */
   readonly unclaimed: number;
-  /** Units able to capture, including ones that are repairing. */
+  /** Units able to capture, including ones that are repairing or aboard. */
   readonly capturers: number;
+  /** Journeys by transport, by passenger. */
+  readonly rides: ReadonlyMap<UnitId, Ride>;
+  /** The same journeys, by transport. */
+  readonly ferries: ReadonlyMap<UnitId, readonly Ride[]>;
 }
 
 /**
@@ -108,20 +130,186 @@ export function isCapturing(board: Board, unit: Unit): boolean {
 interface Pairing {
   readonly unit: UnitId;
   readonly tile: TileIndex;
-  /** Turns of walking, less the property's priority. Lower pairs first. */
+  /** Turns to get there, less the property's priority. Lower pairs first. */
   readonly key: number;
+  /** The transport it goes in, or null to walk. */
+  readonly ride: Ride | null;
+}
+
+/** The fastest ride to the goal `walk` leads to, among carriers with room for `unit`. */
+function fastestRide(
+  board: Board,
+  unit: Unit,
+  walk: Int32Array,
+  carriers: readonly Unit[],
+  room: ReadonlyMap<UnitId, number>,
+): Ride | null {
+  let best: Ride | null = null;
+  for (const carrier of carriers) {
+    if ((room.get(carrier.id) ?? 0) <= 0) continue;
+    if (board.ruleset.units[carrier.type]!.carries[unit.type] !== 1) continue;
+    const ride = rideField(board, carrier.type, unit.type, walk);
+    if (ride === null) continue;
+    const meeting = planMeeting(board, carrier, unit, ride);
+    if (meeting === null || (best !== null && meeting.turns >= best.turns)) continue;
+    best = {
+      passenger: unit.id,
+      carrier: carrier.id,
+      meet: meeting.meet,
+      walk,
+      ride,
+      turns: meeting.turns,
+    };
+  }
+  return best;
+}
+
+/** The journey of a unit already aboard, to the goal `walk` leads to, or null if it leads nowhere. */
+function rideOn(board: Board, unit: Unit, walk: Int32Array): Ride | null {
+  const carrier = board.state.units[unit.carrier];
+  if (carrier === undefined || carrier.pos === NO_TILE) return null;
+  const ride = rideField(board, carrier.type, unit.type, walk);
+  if (ride === null) return null;
+  const turns = turnsAboard(board.ruleset, carrier, ride);
+  if (turns === Infinity) return null;
+  return { passenger: unit.id, carrier: carrier.id, meet: carrier.pos, walk, ride, turns };
+}
+
+function priorityOf(board: Board, tile: TileIndex): number {
+  const { ruleset, state, profile } = board;
+  const terrain = ruleset.terrain[state.terrain[tile]!]!;
+  let priority = 0;
+  if (terrain.isHq) priority += profile.hqPriority;
+  const gain = productionGain(board, tile);
+  if (gain !== 'none') priority += profile.productionPriority;
+  if (gain === 'new') priority += profile.newProductionPriority;
+  if (state.owner[tile] !== NO_OWNER) priority += profile.enemyPropertyPriority;
+  if (board.attackers[tile] !== undefined) priority -= profile.contestedPriority;
+  return priority;
 }
 
 /**
  * Sends each capturing unit to a different property. Pairs are taken cheapest
- * first, where cost is turns of walking less a priority for HQs, production
+ * first, where cost is turns to get there less a priority for HQs, production
  * buildings (more for one that builds new kinds of units) and enemy property,
  * plus a penalty for property under enemy guns. So buildings that make units are
  * taken before cities, each property gets the unit nearest it, and none double
  * up. A unit already capturing keeps its property.
+ *
+ * A capturer with a long walk, or none at all (a city across the sea), may ride
+ * in a transport that has room, if that gets it there sooner; a unit aboard goes
+ * on with its transport.
+ */
+function assignCaptures(
+  board: Board,
+  targets: readonly TileIndex[],
+  capturers: readonly Unit[],
+  carriers: readonly Unit[],
+  room: Map<UnitId, number>,
+  rides: Map<UnitId, Ride>,
+): Map<UnitId, TileIndex> {
+  const { ruleset, state, profile } = board;
+  const pairs: Pairing[] = [];
+  for (const unit of capturers) {
+    const def = ruleset.units[unit.type]!;
+    if (unit.pos === NO_TILE) {
+      for (const tile of targets) {
+        const ride = rideOn(board, unit, costsTo(ruleset, state, def.moveType, [tile]));
+        if (ride === null) continue;
+        pairs.push({ unit: unit.id, tile, key: ride.turns - priorityOf(board, tile), ride });
+      }
+      continue;
+    }
+    const capturing = isCapturing(board, unit);
+    if (!capturing && needsRepair(board, unit)) continue;
+    const costs = costsFrom(ruleset, state, def.moveType, [unit.pos]);
+    const pace = paceOf(ruleset, unit.type);
+    for (const tile of targets) {
+      const cost = costs[tile]!;
+      if (capturing && tile === unit.pos) {
+        pairs.push({ unit: unit.id, tile, key: -FAR, ride: null });
+        continue;
+      }
+      const priority = priorityOf(board, tile);
+      if (cost < FAR) pairs.push({ unit: unit.id, tile, key: cost / pace - priority, ride: null });
+      const walking = walkTurns(ruleset, unit.type, cost);
+      if (carriers.length === 0 || walking <= profile.minRideTurns) continue;
+      const walk = costsTo(ruleset, state, def.moveType, [tile]);
+      const ride = fastestRide(board, unit, walk, carriers, room);
+      if (ride !== null && ride.turns + profile.rideMargin <= walking) {
+        pairs.push({ unit: unit.id, tile, key: ride.turns - priority, ride });
+      }
+    }
+  }
+  pairs.sort((a, b) => a.key - b.key || a.unit - b.unit || a.tile - b.tile);
+
+  const captureTargets = new Map<UnitId, TileIndex>();
+  const claimed = new Set<TileIndex>();
+  for (const pair of pairs) {
+    if (captureTargets.has(pair.unit) || claimed.has(pair.tile)) continue;
+    const ride = pair.ride;
+    const boarding = ride !== null && state.units[pair.unit]!.pos !== NO_TILE;
+    if (boarding && (room.get(ride.carrier) ?? 0) <= 0) continue;
+    captureTargets.set(pair.unit, pair.tile);
+    claimed.add(pair.tile);
+    if (ride === null) continue;
+    rides.set(pair.unit, ride);
+    if (boarding) room.set(ride.carrier, room.get(ride.carrier)! - 1);
+  }
+  return captureTargets;
+}
+
+/**
+ * Rides for units that fight: one aboard goes on toward the fight, and one whose
+ * walk there is long (or impossible, from an island) takes a transport that still
+ * has room, the units that would save the most first.
+ */
+function assignFightRides(
+  board: Board,
+  carriers: readonly Unit[],
+  room: Map<UnitId, number>,
+  rides: Map<UnitId, Ride>,
+): void {
+  const { ruleset, profile } = board;
+  const cache: GoalCache = new Map();
+  const goalOf = (unit: Unit) => {
+    const def = ruleset.units[unit.type]!;
+    const fight = def.maxRange > 0 ? fightGoal(board, unit.type, cache) : null;
+    return fight ?? marchGoal(board, def.moveType, cache);
+  };
+  const wanted: { ride: Ride; saving: number }[] = [];
+  for (const unit of [...board.mine, ...board.carried]) {
+    const def = ruleset.units[unit.type]!;
+    if (rides.has(unit.id) || def.canCapture || def.capacity > 0) continue;
+    if (unit.pos !== NO_TILE && (unit.moved || needsRepair(board, unit))) continue;
+    const walk = goalOf(unit);
+    if (walk === null) continue;
+    if (unit.pos === NO_TILE) {
+      const ride = rideOn(board, unit, walk);
+      if (ride !== null) rides.set(unit.id, ride);
+      continue;
+    }
+    const walking = walkTurns(ruleset, unit.type, walk[unit.pos]!);
+    if (carriers.length === 0 || walking <= profile.minRideTurns) continue;
+    const ride = fastestRide(board, unit, walk, carriers, room);
+    if (ride === null || ride.turns + profile.rideMargin > walking) continue;
+    const saved = Math.min(walking, profile.rideHorizon) - ride.turns;
+    wanted.push({ ride, saving: saved * unitValue(ruleset, board.state, unit) });
+  }
+  wanted.sort((a, b) => b.saving - a.saving || a.ride.passenger - b.ride.passenger);
+  for (const { ride } of wanted) {
+    if ((room.get(ride.carrier) ?? 0) <= 0) continue;
+    rides.set(ride.passenger, ride);
+    room.set(ride.carrier, room.get(ride.carrier)! - 1);
+  }
+}
+
+/**
+ * Plans the army's captures and rides for this position: which property each
+ * capturer heads for, and which units go by transport.
  */
 export function makePlan(board: Board): Plan {
-  const { ruleset, state, profile, me } = board;
+  const { ruleset, state, me } = board;
   const tileCount = state.width * state.height;
 
   const targets: TileIndex[] = [];
@@ -134,44 +322,33 @@ export function makePlan(board: Board): Plan {
     targets.push(tile);
   }
 
-  const capturers = board.mine.filter((unit) => ruleset.units[unit.type]!.canCapture);
-  const pairs: Pairing[] = [];
-  for (const unit of capturers) {
-    const capturing = isCapturing(board, unit);
-    if (!capturing && needsRepair(board, unit)) continue;
-    const def = ruleset.units[unit.type]!;
-    const costs = costsFrom(ruleset, state, def.moveType, [unit.pos]);
-    const pace = Math.max(1, def.movePoints);
-    for (const tile of targets) {
-      const cost = costs[tile]!;
-      if (cost >= FAR) continue;
-      if (capturing && tile === unit.pos) {
-        pairs.push({ unit: unit.id, tile, key: -FAR });
-        continue;
-      }
-      const terrain = ruleset.terrain[state.terrain[tile]!]!;
-      let priority = 0;
-      if (terrain.isHq) priority += profile.hqPriority;
-      const gain = productionGain(board, tile);
-      if (gain !== 'none') priority += profile.productionPriority;
-      if (gain === 'new') priority += profile.newProductionPriority;
-      if (state.owner[tile] !== NO_OWNER) priority += profile.enemyPropertyPriority;
-      if (board.attackers[tile] !== undefined) priority -= profile.contestedPriority;
-      pairs.push({ unit: unit.id, tile, key: cost / pace - priority });
-    }
+  // Transports in working order, and the room each has for passengers to pick up.
+  const carriers = board.mine.filter(
+    (unit) => isCarrier(ruleset, unit.type) && !needsRepair(board, unit),
+  );
+  const room = new Map<UnitId, number>();
+  for (const carrier of carriers) {
+    room.set(carrier.id, ruleset.units[carrier.type]!.capacity - carrier.cargo.length);
   }
-  pairs.sort((a, b) => a.key - b.key || a.unit - b.unit || a.tile - b.tile);
 
-  const captureTargets = new Map<UnitId, TileIndex>();
-  const claimed = new Set<TileIndex>();
-  for (const pair of pairs) {
-    if (captureTargets.has(pair.unit) || claimed.has(pair.tile)) continue;
-    captureTargets.set(pair.unit, pair.tile);
-    claimed.add(pair.tile);
+  const capturers = [...board.mine, ...board.carried].filter(
+    (unit) => ruleset.units[unit.type]!.canCapture,
+  );
+  const rides = new Map<UnitId, Ride>();
+  const captureTargets = assignCaptures(board, targets, capturers, carriers, room, rides);
+  assignFightRides(board, carriers, room, rides);
+
+  const ferries = new Map<UnitId, Ride[]>();
+  for (const ride of rides.values()) {
+    const list = ferries.get(ride.carrier);
+    if (list === undefined) ferries.set(ride.carrier, [ride]);
+    else list.push(ride);
   }
   return {
     captureTargets,
-    unclaimed: targets.length - claimed.size,
+    unclaimed: targets.length - new Set(captureTargets.values()).size,
     capturers: capturers.length,
+    rides,
+    ferries,
   };
 }

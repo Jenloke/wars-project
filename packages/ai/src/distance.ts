@@ -168,6 +168,21 @@ export function costsTo(
   );
 }
 
+/**
+ * Movement cost from every tile to the cheapest of `goals`, where reaching goal
+ * `i` adds `extra[i]` on top: the rest of a journey that goes on from there.
+ * `FAR` where no goal can be reached. Computed afresh on every call.
+ */
+export function costsToVia(
+  ruleset: CompiledRuleset,
+  state: GameState,
+  moveType: number,
+  goals: readonly TileIndex[],
+  extra: readonly number[],
+): Int32Array {
+  return terrainDijkstra(ruleset, state, moveType, goals, true, extra);
+}
+
 /** Tiles at a Manhattan distance between `minRange` and `maxRange` from `center`. */
 export function tilesInRange(
   center: TileIndex,
