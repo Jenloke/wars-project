@@ -1,6 +1,6 @@
 import { canActivatePower, type GameState } from '@tactics/engine';
 import { useLayoutEffect, useRef } from 'react';
-import { activatePower, endTurn, openGameDialog, zoomBy } from '../input/interaction';
+import { activatePower, endTurn, openGameDialog, openMainMenu, zoomBy } from '../input/interaction';
 import { MAX_ZOOM, MIN_ZOOM } from '../render/camera';
 import { armiesOf, type Army } from '../session/armies';
 import { ruleset, session } from '../session/game';
@@ -197,6 +197,15 @@ function Toolbar({ canOrder }: { canOrder: boolean }) {
           title="Save and load"
         >
           <Icon name="save" />
+        </button>
+        <button
+          type="button"
+          className="tool"
+          onClick={openMainMenu}
+          aria-label="Main menu"
+          title="Main menu"
+        >
+          <Icon name="mainMenu" />
         </button>
       </div>
       <button

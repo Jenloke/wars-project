@@ -24,6 +24,7 @@ export const ICON_NAMES = [
   'import',
   'join',
   'load',
+  'mainMenu',
   'moon',
   'move',
   'newGame',

@@ -1,6 +1,6 @@
 import type { PlayerIndex, WinReason } from '@tactics/engine';
 import { useEffect, useState } from 'react';
-import { openGameDialog, openNewGameDialog } from '../input/interaction';
+import { openGameDialog, openMainMenu, openNewGameDialog } from '../input/interaction';
 import { armiesOf } from '../session/armies';
 import { ruleset, session } from '../session/game';
 import { useUiStore } from '../store/uiStore';
@@ -141,6 +141,10 @@ export function GameOver() {
           {army.commanderName} · Day {state.day}
         </p>
         <div className="game-over-actions">
+          <button type="button" className="with-icon" onClick={openMainMenu}>
+            <Icon name="mainMenu" />
+            Main menu
+          </button>
           <button type="button" className="with-icon" onClick={openGameDialog}>
             <Icon name="open" />
             Load a save
