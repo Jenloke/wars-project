@@ -161,8 +161,14 @@ export function defeatPlayer(
   const units = draft.state.units;
   for (const key in units) {
     const unit = units[key as unknown as UnitId];
-    // Cargo may already have been removed along with its transport.
-    if (unit !== undefined && unit.owner === player && draft.state.units[unit.id] !== undefined) {
+    // Cargo goes with its transport, so only units on the map are removed here.
+    // Cargo may also already have been removed along with its transport.
+    if (
+      unit !== undefined &&
+      unit.owner === player &&
+      unit.pos !== NO_TILE &&
+      draft.state.units[unit.id] !== undefined
+    ) {
       removeUnit(ruleset, draft, unit.id);
     }
   }

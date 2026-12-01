@@ -242,6 +242,25 @@ describe('transport', () => {
     expect(() => compileRuleset({ ...testRuleset, units })).toThrow(/"boat" matches no unit/);
   });
 
+  it('takes its cargo with it when its side is defeated', () => {
+    // The cargo has the lower id, so it is reached before its transport.
+    let state = makeGame(
+      ['....'],
+      [
+        { x: 0, y: 0, type: 'infantry', owner: 0 },
+        { x: 1, y: 0, type: 'apc', owner: 0 },
+        { x: 3, y: 0, type: 'infantry', owner: 1 },
+      ],
+    );
+    const infantry = unitAt(state, 0, 0).id;
+    const apc = unitAt(state, 1, 0).id;
+    state = apply(state, { type: 'Load', unit: infantry, path: [1] }).state;
+    const { state: ended } = apply(state, { type: 'Resign' });
+    expect(ended.status).toEqual({ kind: 'won', winner: 1, reason: 'resign' });
+    expect(ended.units[infantry]).toBeUndefined();
+    expect(ended.units[apc]).toBeUndefined();
+  });
+
   it('loses its cargo when destroyed', () => {
     let state = makeGame(
       ['====='],
