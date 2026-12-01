@@ -220,7 +220,13 @@ function tileScore(
   return score;
 }
 
-/** The tile `unit` should move to, or null if staying put is as good. */
+/**
+ * The tile `unit` should move to, or null if staying put is as good.
+ *
+ * An aircraft or ship never stops where it could not get home from to refuel,
+ * however safe the tile, since a night there means a crash. Only a unit already
+ * coming home that can no longer manage it anywhere does the best it can.
+ */
 export function bestMove(
   board: Board,
   unit: Unit,
@@ -228,22 +234,27 @@ export function bestMove(
   context: MoveContext,
 ): TileIndex | null {
   const field = reachOf(board, unit);
-  const stay = tileScore(board, unit, orders, unit.pos, context);
-  // Units heading out must keep enough fuel to come back; retreating ones are coming back.
-  const outbound = orders.role !== 'retreat';
+  const options = standTiles(board, unit, field).filter(
+    (tile) => tile === unit.pos || !keepsOff(board, unit, tile, context),
+  );
+  const safe = options.filter(
+    (tile) => unit.fuel - field.cost[tile]! >= fuelToReturn(board, unit, tile),
+  );
+  const pool = safe.length > 0 || orders.role !== 'retreat' ? safe : options;
   let best = unit.pos;
-  let bestScore = stay;
-  for (const tile of standTiles(board, unit, field)) {
-    if (tile === unit.pos) continue;
-    if (outbound && unit.fuel - field.cost[tile]! < fuelToReturn(board, unit, tile)) continue;
-    if (keepsOff(board, unit, tile, context)) continue;
+  let bestScore = -Infinity;
+  for (const tile of pool) {
     const score = tileScore(board, unit, orders, tile, context);
     if (score > bestScore) {
       best = tile;
       bestScore = score;
     }
   }
-  return best !== unit.pos && bestScore - stay >= board.profile.minMoveGain ? best : null;
+  if (best === unit.pos) return null;
+  // Staying is the default when it is allowed and moving gains too little.
+  if (!pool.includes(unit.pos)) return best;
+  const stay = tileScore(board, unit, orders, unit.pos, context);
+  return bestScore - stay >= board.profile.minMoveGain ? best : null;
 }
 
 /**

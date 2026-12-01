@@ -124,6 +124,21 @@ describe('fuel', () => {
     expect(destination(state, action) % state.width).toBeLessThan(13);
   });
 
+  it('lands at home under fire rather than wait somewhere safe and crash', () => {
+    // Anti-air beside the airport makes landing costly, but a night at sea is fatal.
+    const base = makeGame(
+      ['.A' + '~'.repeat(12)],
+      [
+        { x: 7, y: 0, type: 'bomber', owner: 0 },
+        { x: 0, y: 0, type: 'antiAir', owner: 1 },
+      ],
+    );
+    const state = withUnit(base, unitAt(base, 7, 0), { fuel: 12 });
+    const action = chooseAction(rules, state);
+    expect(action.type).toBe('Move');
+    expect(destination(state, action)).toBe(1);
+  });
+
   it('never flies further out than it could come back from', () => {
     // From x, the way back needs x fuel, 5 a day on the way and a reserve of 5.
     const state = sortie(0, 20);
