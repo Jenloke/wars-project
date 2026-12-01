@@ -1060,6 +1060,15 @@ kbd {
   color: color-mix(in srgb, var(--army) 72%, var(--text));
 }
 
+/* How a computer side plays, beside its name. */
+.turn-banner-style {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .turn-banner-day {
   display: inline-flex;
   align-items: center;
