@@ -5,7 +5,7 @@ is tested, and what is checked by hand instead. It applies to every phase: a pha
 not finished until its requirements are listed here and their tests pass.
 
 Status: **Phases 1 to 5, and the compact HUD, main menu and computer opponent work that
-precede phase 6.** 373 tests in 44 files, all passing.
+precede phase 6.** 374 tests in 44 files, all passing.
 Architecture is in [ARCHITECTURE.md](ARCHITECTURE.md), commit rules in
 [COMMITS.md](COMMITS.md) and the product spec in [SPEC.md](SPEC.md).
 
@@ -240,14 +240,14 @@ data rather than on the shipped commanders.
 
 **Maps** (`content.test.ts`)
 
-| Requirement                                                                                                                                                                      | Phase |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| The ASCII converter turns rows into tiles and properties, at any size                                                                                                            | 1     |
-| It reads shoals, reefs, ports and airports with their owners                                                                                                                     | 4     |
-| Ragged rows and unknown characters are reported with the row number                                                                                                              | 1     |
-| Maps need exactly one HQ per player; malformed JSON maps are refused                                                                                                             | 1     |
-| Twin Fords: registered, 16 × 10, players, neutral cities and terrain totals as documented, rotationally symmetric, empty start                                                   | 1     |
-| Tern Reach: registered, 20 × 14, an HQ, two bases, a port and an airport per player, two neutral airports and ten neutral cities, terrain totals, symmetric, ports on open water | 4     |
+| Requirement                                                                                                                                                                                                                                                                  | Phase |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| The ASCII converter turns rows into tiles and properties, at any size                                                                                                                                                                                                        | 1     |
+| It reads shoals, reefs, ports and airports with their owners                                                                                                                                                                                                                 | 4     |
+| Ragged rows and unknown characters are reported with the row number                                                                                                                                                                                                          | 1     |
+| Maps need exactly one HQ per player; malformed JSON maps are refused                                                                                                                                                                                                         | 1     |
+| Twin Fords: registered, 16 × 10, players, neutral cities and terrain totals as documented, rotationally symmetric, empty start                                                                                                                                               | 1     |
+| Tern Reach: registered, 20 × 14, an HQ, two bases, a port and an airport per player, two neutral airports and ten neutral cities, terrain totals, symmetric, ports on open water, two bridges a side so no one tile seals off the central island, islets unreachable on foot | 4     |
 
 **Save files** (`saves.test.ts`)
 
