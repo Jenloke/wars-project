@@ -170,7 +170,7 @@ describe('ruleset', () => {
     }
   });
 
-  it('flies aircraft over anything, slows ships on reefs and lets only landers beach', () => {
+  it('flies aircraft over anything, slows ships on reefs, lets only landers beach and sails ships under bridges', () => {
     const terrain = (id: string) => ruleset.terrain.find((entry) => entry.id === id)!;
     for (const entry of ruleset.terrain) expect(entry.moveCosts['air'], entry.id).toBe(1);
     expect(terrain('reef')).toMatchObject({ defence: 1, moveCosts: { sea: 2, lander: 2, air: 1 } });
@@ -178,6 +178,10 @@ describe('ruleset', () => {
     expect(terrain('shoal').moveCosts).toMatchObject({ foot: 1, tread: 1, tire: 1, lander: 1 });
     expect(terrain('shoal').moveCosts['sea']).toBeUndefined();
     expect(terrain('port').moveCosts).toMatchObject({ foot: 1, tread: 1, sea: 1, lander: 1 });
+    expect(terrain('bridge')).toMatchObject({
+      defence: 0,
+      moveCosts: { foot: 1, mech: 1, tread: 1, tire: 1, sea: 1, lander: 1, air: 1 },
+    });
     expect(terrain('airport').moveCosts['sea']).toBeUndefined();
     expect(terrain('sea').moveCosts['foot']).toBeUndefined();
   });

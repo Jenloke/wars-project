@@ -512,12 +512,16 @@ port (11,10); neutral airports (10,6), (9,7); ten neutral cities. 22 properties;
 
 ### 5.5 Terrain and buildings
 
-| Terrain | Stars | Who can enter                   | Notes                                            |
-| ------- | ----- | ------------------------------- | ------------------------------------------------ |
-| Shoal   | 0     | Ground units, landers, aircraft | Where landers can load and unload                |
-| Reef    | 1     | Ships (2 movement), aircraft    | Breaks up sea lanes                              |
-| Port    | 3     | Ground units, ships, aircraft   | Builds ships; repairs and resupplies ships       |
-| Airport | 3     | Ground units, aircraft          | Builds aircraft; repairs and resupplies aircraft |
+| Terrain | Stars | Who can enter                   | Notes                                                  |
+| ------- | ----- | ------------------------------- | ------------------------------------------------------ |
+| Bridge  | 0     | Ground units, ships, aircraft   | Ships sail under it, and landers load and unload there |
+| Shoal   | 0     | Ground units, landers, aircraft | Where landers can load and unload                      |
+| Reef    | 1     | Ships (2 movement), aircraft    | Breaks up sea lanes                                    |
+| Port    | 3     | Ground units, ships, aircraft   | Builds ships; repairs and resupplies ships             |
+| Airport | 3     | Ground units, aircraft          | Builds aircraft; repairs and resupplies aircraft       |
+
+A bridge holds one unit like any other tile, so a ship stopped on one bars enemy troops
+from crossing, and a unit standing on the deck bars enemy ships from sailing through.
 
 ### 5.6 Ships and aircraft
 
@@ -571,7 +575,9 @@ interface SaveData {
   loading, through both steps, with its meters at the values it was saved with. New units and terrain were appended and no existing
   matchup changed, so phase 3 logs replay to the same game and the ruleset ID is still
   `core-1`. Phase 5 appended commanders after the unchanged default one and kept the
-  default meter rule, so it kept `core-1` too.
+  default meter rule, so it kept `core-1` too. Letting ships onto bridges only added moves
+  and left every existing cost as it was, so older logs still replay to the same game and
+  it kept `core-1` as well.
 - **Rules changes**: a change that alters replay results bumps the ruleset `id` in
   `packages/content/src/ruleset.ts`. Older saves are then refused with
   `rulesetMismatch` instead of replaying into a different game.
