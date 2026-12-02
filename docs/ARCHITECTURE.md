@@ -483,8 +483,11 @@ Property check (asserted by the converter test):
 ### 5.4 Naval and air map: Tern Reach (original)
 
 20 x 14, 180-degree rotationally symmetric. Each home island has an HQ, two bases, a port
-and an airport; bridges join both to a central island with two neutral airports and two
-cities. An islet city off each flank can only be reached by lander or copter.
+and an airport. A broad central island holds two neutral airports and two cities, ringed
+by open ground. Each side has two bridges onto it, set like a pinwheel so each of a
+player's bridgeheads lies four tiles from one of the enemy's: armies meet on two fronts at
+once, and holding one bridge never seals a side off. An islet city off each flank can
+only be reached by lander or copter.
 
 ```
      x: 0         1
@@ -493,12 +496,12 @@ cities. An islet city off each flank can only be reached by lander or copter.
   y=1   ~HR==.F.:~~~*~~~~~~~
   y=2   ~R.F=.M.C~~~~~~:.~~~
   y=3   ~A==C==.P~~*~~~.C~~~
-  y=4   ~:..F.=F.~~~~~:.F.~~
-  y=5   ~~C.:.==:~~~~~~~~*~~
-  y=6   ~~~~~~~B~CT..:~~~~~~
-  y=7   ~~~~~~:..TC~B~~~~~~~
-  y=8   ~~*~~~~~~~~:==.:.C~~
-  y=9   ~~.F.:~~~~~.F=.F..:~
+  y=4   ~:..F.===B.:~~:.F.~~
+  y=5   ~~C.:.==~..F.~~~~*~~
+  y=6   ~~~~~~~B.CT...:~~~~~
+  y=7   ~~~~~:...TC.B~~~~~~~
+  y=8   ~~*~~~~.F..~==.:.C~~
+  y=9   ~~.F.:~~:.B===.F..:~
   y=10  ~~~C.~~~*~~p.==C==a~
   y=11  ~~~.:~~~~~~C.M.=F.b~
   y=12  ~~~~~~~*~~~:.F.==bh~
@@ -507,8 +510,10 @@ cities. An islet city off each flank can only be reached by lander or copter.
 
 Property check (asserted by the content test): Player 1 HQ (1,1), bases (2,1), (1,2),
 airport (1,3), port (8,3); Player 2 HQ (18,12), bases (18,11), (17,12), airport (18,10),
-port (11,10); neutral airports (10,6), (9,7); ten neutral cities. 22 properties; 168 sea,
-36 plains, 20 road, 14 shoal, 10 forest, 6 reef, 2 mountain, 2 bridge.
+port (11,10); neutral airports (10,6), (9,7); ten neutral cities. 22 properties; 152 sea,
+46 plains, 24 road, 14 shoal, 10 forest, 6 reef, 2 mountain, 4 bridge. Bridges at (7,6) and
+(9,4) for Player 1, (12,7) and (10,9) for Player 2; with any one of them blocked, both home
+islands still reach the central airports, and the islets still cannot be reached on foot.
 
 ### 5.5 Terrain and buildings
 
@@ -793,8 +798,9 @@ units a side on a 30x20 map is tested to finish within budget.
 - _Cover_: aircraft are not credited with the terrain under them.
 
 On Tern Reach the computer playing itself fields transport copters, artillery,
-bombers, fighters and battleships, ferries capturers to the islets, and over eight seeds
-loses nothing to fuel and no unit aboard a transport.
+bombers, fighters and battleships, and ferries capturers to the islets. Over eight seeds
+it loses an aircraft to fuel in two games, and a loaded transport copter to enemy fire in
+two.
 
 **In the web app** the `AiController` waits until the last move has finished
 animating and no dialog is open, then pauses 250 ms so a player can follow each move;
@@ -807,7 +813,10 @@ rather than retry forever.
 
 **Not yet**: the AI does not join units. It uses its power as soon as the meter is full
 rather than timing it. It values rockets and missiles below artillery, so it rarely
-builds them. In mirror matches the side that moves first usually wins.
+builds them. In mirror matches the side that moves first usually wins. It counts an
+airport it owns as somewhere to refuel even while an enemy stands on it capturing, so an
+aircraft relying on a contested central airport on Tern Reach can be stranded when the
+capture completes.
 
 **Cost**: distance fields depend only on terrain and goals, so each is searched once per
 game and kept (up to 512 per map). A full 50-day self-play game on Tern Reach takes

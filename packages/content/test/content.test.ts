@@ -407,14 +407,14 @@ describe('Tern Reach', () => {
     const counts: Record<string, number> = {};
     for (const id of ternReach.tiles) counts[id] = (counts[id] ?? 0) + 1;
     expect(counts).toEqual({
-      sea: 168,
-      plains: 36,
-      road: 20,
+      sea: 152,
+      plains: 46,
+      road: 24,
       shoal: 14,
       forest: 10,
       reef: 6,
       mountain: 2,
-      bridge: 2,
+      bridge: 4,
       city: 10,
       base: 4,
       hq: 2,
@@ -422,8 +422,50 @@ describe('Tern Reach', () => {
       airport: 4,
     });
     expect(ternReach.properties).toHaveLength(22);
-    expect(at(7, 6)).toBe('bridge');
-    expect(at(12, 7)).toBe('bridge');
+  });
+
+  it('gives each side two bridges onto the central island, so no one tile seals it off', () => {
+    const bridges = [
+      [7, 6],
+      [9, 4],
+      [10, 9],
+      [12, 7],
+    ] as const;
+    for (const [x, y] of bridges) expect(at(x, y)).toBe('bridge');
+    const sea = new Set(['sea', 'reef']);
+    /** Tiles a ground unit can reach from (x, y), with `blocked` treated as sea. */
+    const reach = (x: number, y: number, blocked?: readonly [number, number]) => {
+      const seen = new Set([`${x},${y}`]);
+      const queue: [number, number][] = [[x, y]];
+      for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const [nx, ny] = [next[0] + dx, next[1] + dy];
+          const tile = at(nx, ny);
+          const key = `${nx},${ny}`;
+          if (tile === undefined || nx < 0 || nx >= ternReach.width || sea.has(tile)) continue;
+          if (seen.has(key) || (blocked !== undefined && nx === blocked[0] && ny === blocked[1]))
+            continue;
+          seen.add(key);
+          queue.push([nx, ny]);
+        }
+      }
+      return seen;
+    };
+    // Either home island still reaches the central airports with any one bridge held.
+    for (const blocked of [undefined, ...bridges]) {
+      for (const hq of [reach(1, 1, blocked), reach(18, 12, blocked)]) {
+        expect(hq.has('10,6')).toBe(true);
+        expect(hq.has('9,7')).toBe(true);
+      }
+    }
+    // The islet cities still need a lander or a copter.
+    expect(reach(1, 1).has('16,3')).toBe(false);
+    expect(reach(1, 1).has('3,10')).toBe(false);
   });
 
   it('is rotationally symmetric, so neither side has a positional edge', () => {
