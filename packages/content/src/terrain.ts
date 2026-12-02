@@ -24,7 +24,13 @@ export const terrain: readonly RawTerrainDef[] = [
     moveCosts: { foot: 1, mech: 1, tread: 1, tire: 2, ...AIR },
   },
   { id: 'road', name: 'Road', defence: 0, moveCosts: PAVED },
-  { id: 'bridge', name: 'Bridge', defence: 0, moveCosts: PAVED },
+  {
+    // Ships sail under the span, so a bridge never closes a sea lane.
+    id: 'bridge',
+    name: 'Bridge',
+    defence: 0,
+    moveCosts: { ...PAVED, ...NAVAL },
+  },
   {
     id: 'forest',
     name: 'Forest',
