@@ -1,4 +1,4 @@
-import { compileRuleset, createGame, NO_DAMAGE } from '@tactics/engine';
+import { applyAction, compileRuleset, createGame, NO_DAMAGE, type Action } from '@tactics/engine';
 import { describe, expect, it } from 'vitest';
 import {
   asciiToMap,
@@ -170,20 +170,61 @@ describe('ruleset', () => {
     }
   });
 
-  it('flies aircraft over anything, slows ships on reefs, lets only landers beach and sails ships under bridges', () => {
+  it('flies aircraft over anything, slows ships on reefs and lets every ship onto shoals and bridges', () => {
     const terrain = (id: string) => ruleset.terrain.find((entry) => entry.id === id)!;
     for (const entry of ruleset.terrain) expect(entry.moveCosts['air'], entry.id).toBe(1);
     expect(terrain('reef')).toMatchObject({ defence: 1, moveCosts: { sea: 2, lander: 2, air: 1 } });
     expect(Object.keys(terrain('reef').moveCosts).sort()).toEqual(['air', 'lander', 'sea']);
-    expect(terrain('shoal').moveCosts).toMatchObject({ foot: 1, tread: 1, tire: 1, lander: 1 });
-    expect(terrain('shoal').moveCosts['sea']).toBeUndefined();
+    for (const id of ['shoal', 'bridge']) {
+      expect(terrain(id), id).toMatchObject({
+        defence: 0,
+        moveCosts: { foot: 1, mech: 1, tread: 1, tire: 1, sea: 1, lander: 1, air: 1 },
+      });
+    }
     expect(terrain('port').moveCosts).toMatchObject({ foot: 1, tread: 1, sea: 1, lander: 1 });
-    expect(terrain('bridge')).toMatchObject({
-      defence: 0,
-      moveCosts: { foot: 1, mech: 1, tread: 1, tire: 1, sea: 1, lander: 1, air: 1 },
-    });
     expect(terrain('airport').moveCosts['sea']).toBeUndefined();
     expect(terrain('sea').moveCosts['foot']).toBeUndefined();
+  });
+
+  it('lets a ship sail onto a shoal or bridge and bar enemy troops and aircraft from passing', () => {
+    for (const middle of [':', 'B']) {
+      // A strip of land over open sea, with a shoal or bridge at (3,0).
+      const map = asciiToMap(`H..${middle}..h\n~~~~~~~`, {
+        id: 'strip',
+        name: 'Strip',
+        author: 'test',
+        playerCount: 2,
+        startingFunds: 0,
+        incomePerProperty: 1000,
+      });
+      let state = createGame(
+        compiled,
+        {
+          ...map,
+          units: [
+            { x: 1, y: 0, type: 'infantry', owner: 0 },
+            { x: 2, y: 1, type: 'battleCopter', owner: 0 },
+            { x: 3, y: 1, type: 'cruiser', owner: 1 },
+          ],
+        },
+        { seed: 1, players: [{ controller: 'local' }, { controller: 'local' }] },
+      );
+      const play = (action: Action) => {
+        const result = applyAction(compiled, state, action);
+        if (!result.ok) throw new Error(`${middle}: ${result.error}`);
+        state = result.state;
+      };
+      play({ type: 'EndTurn' });
+      play({ type: 'Move', unit: 3, path: [3] }); // the cruiser comes up from the sea
+      play({ type: 'EndTurn' });
+      for (const unit of [1, 2]) {
+        const through = applyAction(compiled, state, { type: 'Move', unit, path: [2, 3, 4] });
+        expect(through, `${middle} unit ${unit}`).toEqual({
+          ok: false,
+          error: 'Path is blocked by an enemy unit',
+        });
+      }
+    }
   });
 
   it('draws terrain and units by convention unless a visual says otherwise', () => {

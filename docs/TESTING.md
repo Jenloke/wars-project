@@ -5,7 +5,7 @@ is tested, and what is checked by hand instead. It applies to every phase: a pha
 not finished until its requirements are listed here and their tests pass.
 
 Status: **Phases 1 to 5, and the compact HUD, main menu and computer opponent work that
-precede phase 6.** 374 tests in 44 files, all passing.
+precede phase 6.** 375 tests in 44 files, all passing.
 Architecture is in [ARCHITECTURE.md](ARCHITECTURE.md), commit rules in
 [COMMITS.md](COMMITS.md) and the product spec in [SPEC.md](SPEC.md).
 
@@ -209,21 +209,22 @@ data rather than on the shipped commanders.
 
 **Ruleset** (`content.test.ts`)
 
-| Requirement                                                                                                                                                         | Phase |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Content passes the zod schemas and compiles with no dangling references                                                                                             | 1     |
-| Every armed unit has a target and every unit can be hit                                                                                                             | 1     |
-| Every armed ground unit except missiles can hit every other ground unit                                                                                             | 4     |
-| Bases build ground units, ports ships and airports aircraft                                                                                                         | 4     |
-| Cruisers carry copters but not planes; landers carry any ground unit                                                                                                | 4     |
-| Aircraft get no terrain cover and all burn fuel                                                                                                                     | 4     |
-| Only cruisers and submarines can reach a dived submarine                                                                                                            | 4     |
-| A property only builds units that can stand on it                                                                                                                   | 4     |
-| Ports repair ships, airports aircraft, cities ground units                                                                                                          | 4     |
-| Only units that carry ammo have primary weapons                                                                                                                     | 1     |
-| Every core-1 land matchup keeps the value it shipped with                                                                                                           | 4     |
-| Aircraft cross every terrain at cost 1; reefs cost ships 2 and give one star; shoals take ground units and landers but not other ships; ports and bridges take both | 4     |
-| Terrain, buildings and units are drawn by naming convention unless a visual overrides it                                                                            | 4     |
+| Requirement                                                                                                                              | Phase |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Content passes the zod schemas and compiles with no dangling references                                                                  | 1     |
+| Every armed unit has a target and every unit can be hit                                                                                  | 1     |
+| Every armed ground unit except missiles can hit every other ground unit                                                                  | 4     |
+| Bases build ground units, ports ships and airports aircraft                                                                              | 4     |
+| Cruisers carry copters but not planes; landers carry any ground unit                                                                     | 4     |
+| Aircraft get no terrain cover and all burn fuel                                                                                          | 4     |
+| Only cruisers and submarines can reach a dived submarine                                                                                 | 4     |
+| A property only builds units that can stand on it                                                                                        | 4     |
+| Ports repair ships, airports aircraft, cities ground units                                                                               | 4     |
+| Only units that carry ammo have primary weapons                                                                                          | 1     |
+| Every core-1 land matchup keeps the value it shipped with                                                                                | 4     |
+| Aircraft cross every terrain at cost 1; reefs cost ships 2 and give one star; shoals, bridges and ports take ground units and every ship | 4     |
+| A ship that sails onto a shoal or bridge bars enemy troops and aircraft from passing                                                     | 4     |
+| Terrain, buildings and units are drawn by naming convention unless a visual overrides it                                                 | 4     |
 
 **Commanders** (`commanders.test.ts`)
 

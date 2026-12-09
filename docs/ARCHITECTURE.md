@@ -517,29 +517,30 @@ islands still reach the central airports, and the islets still cannot be reached
 
 ### 5.5 Terrain and buildings
 
-| Terrain | Stars | Who can enter                   | Notes                                                  |
-| ------- | ----- | ------------------------------- | ------------------------------------------------------ |
-| Bridge  | 0     | Ground units, ships, aircraft   | Ships sail under it, and landers load and unload there |
-| Shoal   | 0     | Ground units, landers, aircraft | Where landers can load and unload                      |
-| Reef    | 1     | Ships (2 movement), aircraft    | Breaks up sea lanes                                    |
-| Port    | 3     | Ground units, ships, aircraft   | Builds ships; repairs and resupplies ships             |
-| Airport | 3     | Ground units, aircraft          | Builds aircraft; repairs and resupplies aircraft       |
+| Terrain | Stars | Who can enter                 | Notes                                                  |
+| ------- | ----- | ----------------------------- | ------------------------------------------------------ |
+| Bridge  | 0     | Ground units, ships, aircraft | Ships sail under it, and landers load and unload there |
+| Shoal   | 0     | Ground units, ships, aircraft | Ships beach here, and landers load and unload there    |
+| Reef    | 1     | Ships (2 movement), aircraft  | Breaks up sea lanes                                    |
+| Port    | 3     | Ground units, ships, aircraft | Builds ships; repairs and resupplies ships             |
+| Airport | 3     | Ground units, aircraft        | Builds aircraft; repairs and resupplies aircraft       |
 
-A bridge holds one unit like any other tile, so a ship stopped on one bars enemy troops
-from crossing, and a unit standing on the deck bars enemy ships from sailing through.
+A shoal or bridge holds one unit like any other tile, so a ship stopped on one bars enemy
+troops and aircraft from passing, and a unit standing there bars enemy ships from sailing
+through.
 
 ### 5.6 Ships and aircraft
 
-| Unit             | Cost  | Fuel / day  | Notes                                                                         |
-| ---------------- | ----- | ----------- | ----------------------------------------------------------------------------- |
-| Lander           | 12000 | 1           | Carries two ground units; they board and land only from a shoal or port       |
-| Cruiser          | 18000 | 1           | Torpedoes for submarines, anti-air guns, carries two copters                  |
-| Submarine        | 20000 | 1 (5 dived) | Torpedoes against ships; dived, only cruisers and submarines can reach it     |
-| Battleship       | 28000 | 1           | Range 2-6 against ships and the coast; cannot move and fire                   |
-| Transport Copter | 5000  | 2           | Carries one infantry or mech anywhere it can set down                         |
-| Battle Copter    | 9000  | 2           | Missiles against vehicles and ships, machine gun against infantry and copters |
-| Fighter          | 20000 | 5           | Hits only aircraft                                                            |
-| Bomber           | 22000 | 5           | Devastating against ground units and ships, harmless to aircraft              |
+| Unit             | Cost  | Fuel / day  | Notes                                                                           |
+| ---------------- | ----- | ----------- | ------------------------------------------------------------------------------- |
+| Lander           | 12000 | 1           | Carries two ground units; they board and land only from a shoal, bridge or port |
+| Cruiser          | 18000 | 1           | Torpedoes for submarines, anti-air guns, carries two copters                    |
+| Submarine        | 20000 | 1 (5 dived) | Torpedoes against ships; dived, only cruisers and submarines can reach it       |
+| Battleship       | 28000 | 1           | Range 2-6 against ships and the coast; cannot move and fire                     |
+| Transport Copter | 5000  | 2           | Carries one infantry or mech anywhere it can set down                           |
+| Battle Copter    | 9000  | 2           | Missiles against vehicles and ships, machine gun against infantry and copters   |
+| Fighter          | 20000 | 5           | Hits only aircraft                                                              |
+| Bomber           | 22000 | 5           | Devastating against ground units and ships, harmless to aircraft                |
 
 Every ship and aircraft is lost when its fuel runs out, and aircraft take no terrain cover.
 Anti-air guns and missiles shoot down aircraft; ground machine guns can graze copters.
@@ -580,9 +581,9 @@ interface SaveData {
   loading, through both steps, with its meters at the values it was saved with. New units and terrain were appended and no existing
   matchup changed, so phase 3 logs replay to the same game and the ruleset ID is still
   `core-1`. Phase 5 appended commanders after the unchanged default one and kept the
-  default meter rule, so it kept `core-1` too. Letting ships onto bridges only added moves
-  and left every existing cost as it was, so older logs still replay to the same game and
-  it kept `core-1` as well.
+  default meter rule, so it kept `core-1` too. Letting ships onto bridges, and later onto
+  shoals, only added moves and left every existing cost as it was; a move records its whole
+  path, so older logs still replay to the same game and it kept `core-1` as well.
 - **Rules changes**: a change that alters replay results bumps the ruleset `id` in
   `packages/content/src/ruleset.ts`. Older saves are then refused with
   `rulesetMismatch` instead of replaying into a different game.
