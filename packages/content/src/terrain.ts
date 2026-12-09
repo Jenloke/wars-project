@@ -71,11 +71,12 @@ export const terrain: readonly RawTerrainDef[] = [
     property: { isHq: true, repairs: LAND_REPAIRS, builds: [] },
   },
   {
-    // Beaches: the only open ground landers can reach, so where armies land.
+    // Beaches: the only open ground ships can reach, so where armies land and
+    // where a ship can stand in the way of troops and aircraft alike.
     id: 'shoal',
     name: 'Shoal',
     defence: 0,
-    moveCosts: { ...PAVED, lander: 1 },
+    moveCosts: { ...PAVED, ...NAVAL },
   },
   {
     // Rocks in open water: slow for ships, but a little cover.
