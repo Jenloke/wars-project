@@ -43,6 +43,21 @@ describe('frame statistics', () => {
       gapWorst: 0,
       layerRedraws: 0,
       layerWorst: 0,
+      scrolls: 0,
+      scrollWorst: 0,
+    });
+  });
+
+  it('counts scrolls of the terrain layer apart from whole redraws', () => {
+    const stats = new FrameStats();
+    stats.layer(10, 6);
+    stats.scroll(20, 1.5);
+    stats.scroll(30, 0.5);
+    expect(stats.summary(40)).toMatchObject({
+      layerRedraws: 1,
+      layerWorst: 6,
+      scrolls: 2,
+      scrollWorst: 1.5,
     });
   });
 });

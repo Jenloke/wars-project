@@ -21,12 +21,12 @@ function fixed(value: number, width: number): string {
 /**
  * The developer overlay, toggled with the backquote key: frame times over the
  * last second, what the sprite cache holds, and how often the terrain layer is
- * redrawn. Only started where `DEV_TOOLS` is set. It is plain DOM text beside
- * the canvas, so showing it costs the map nothing.
+ * redrawn whole or scrolled. Only started where `DEV_TOOLS` is set. It is
+ * plain DOM text beside the canvas, so showing it costs the map nothing.
  */
 export function startDevOverlay(renderer: Renderer): DevOverlay {
   const stats = new FrameStats();
-  let redraws = renderer.stats().layerRedraws;
+  let { layerRedraws: redraws, layerScrolls: scrolls } = renderer.stats();
 
   const panel = document.createElement('pre');
   panel.className = 'dev-overlay';
@@ -56,6 +56,7 @@ export function startDevOverlay(renderer: Renderer): DevOverlay {
       `gap   ${fixed(frames.gapWorst, 5)} ms worst ${String(frames.frames).padStart(4)} fps`,
       `cache ${String(cache.canvases).padStart(5)} canvases ${fixed(cache.bytes / MEGABYTE, 5)} MB`,
       `layer ${String(frames.layerRedraws).padStart(5)} /s  ${fixed(frames.layerWorst, 6)} ms worst`,
+      `scroll${String(frames.scrolls).padStart(5)} /s  ${fixed(frames.scrollWorst, 6)} ms worst`,
     ].join('\n');
   };
 
@@ -81,10 +82,14 @@ export function startDevOverlay(renderer: Renderer): DevOverlay {
     frame(at, drew, drawMs) {
       stats.frame(at, drew, drawMs);
       if (!drew) return;
-      const { layerRedraws, layerMs } = renderer.stats();
-      if (layerRedraws !== redraws) {
-        redraws = layerRedraws;
-        stats.layer(at, layerMs);
+      const now = renderer.stats();
+      if (now.layerRedraws !== redraws) {
+        redraws = now.layerRedraws;
+        stats.layer(at, now.layerMs);
+      }
+      if (now.layerScrolls !== scrolls) {
+        scrolls = now.layerScrolls;
+        stats.scroll(at, now.scrollMs);
       }
     },
     dispose() {

@@ -15,6 +15,7 @@ import { armiesOf } from '../session/armies';
 import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
+import { uncoveredStrips } from './layerScroll';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
@@ -48,10 +49,14 @@ export interface Scene {
 /** Counters for the developer overlay. */
 export interface RendererStats {
   readonly cache: CacheStats;
-  /** Times the terrain layer has been redrawn since the renderer was made. */
+  /** Times the whole terrain layer has been redrawn since the renderer was made. */
   readonly layerRedraws: number;
-  /** How long the last terrain layer redraw took, in milliseconds. */
+  /** How long the last whole redraw took, in milliseconds. */
   readonly layerMs: number;
+  /** Times the terrain layer has been scrolled, drawing only what came into view. */
+  readonly layerScrolls: number;
+  /** How long the last scroll took, in milliseconds. */
+  readonly scrollMs: number;
 }
 
 export interface Renderer {
@@ -133,9 +138,15 @@ export function createRenderer(
   let surfacePlan: SurfacePlan | null = null;
   let planTerrainOf: readonly number[] | null = null;
   let planOwnerOf: readonly number[] | null = null;
+  /** What the layer was last drawn for, apart from where the camera was. */
   let layerKey = '';
+  /** Where the map's top-left corner was when the layer was last drawn. */
+  let layerOriginX = 0;
+  let layerOriginY = 0;
   let layerRedraws = 0;
   let layerMs = 0;
+  let layerScrolls = 0;
+  let scrollMs = 0;
   let background = BACKGROUNDS.dark;
 
   // Per-frame drawing context, set at the top of `render`.
@@ -304,8 +315,8 @@ export function createRenderer(
       planOwnerOf = state.owner;
       layerKey = '';
     }
-    const key = `${tile} ${originX} ${originY} ${canvas.width} ${canvas.height} ${background}`;
-    if (key === layerKey) return;
+    const key = `${tile} ${canvas.width} ${canvas.height} ${background}`;
+    if (key === layerKey && scrollLayer(state)) return;
     layerKey = key;
     if (layer.width !== canvas.width || layer.height !== canvas.height) {
       layer.width = canvas.width;
@@ -315,8 +326,63 @@ export function createRenderer(
     layerCtx!.fillStyle = background;
     layerCtx!.fillRect(0, 0, layer.width, layer.height);
     drawTerrain(layerCtx!, plan, surfaceLooks, surfacePlan, cache, bounds, originX, originY);
+    layerOriginX = originX;
+    layerOriginY = originY;
     layerRedraws++;
     layerMs = performance.now() - started;
+  }
+
+  /**
+   * When only the camera has moved, moves the layer's picture by as much and
+   * draws just the strips that came into view, each clipped to its strip.
+   * Returns false if it moved too far for any of the picture to be kept.
+   */
+  function scrollLayer(state: GameState): boolean {
+    const dx = originX - layerOriginX;
+    const dy = originY - layerOriginY;
+    const strips = uncoveredStrips(dx, dy, layer.width, layer.height);
+    if (strips === null) return false;
+    if (strips.length === 0) return true;
+    const started = performance.now();
+    const ctx = layerCtx!;
+    ctx.drawImage(layer, dx, dy);
+    for (const strip of strips) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(strip.x, strip.y, strip.width, strip.height);
+      ctx.clip();
+      ctx.fillStyle = background;
+      ctx.fillRect(strip.x, strip.y, strip.width, strip.height);
+      // The tiles under the strip; objects from rows below it are added by drawTerrain.
+      const x0 = Math.max(0, Math.floor((strip.x - originX) / tile));
+      const y0 = Math.max(0, Math.floor((strip.y - originY) / tile));
+      const x1 = Math.min(
+        state.width - 1,
+        Math.floor((strip.x + strip.width - 1 - originX) / tile),
+      );
+      const y1 = Math.min(
+        state.height - 1,
+        Math.floor((strip.y + strip.height - 1 - originY) / tile),
+      );
+      if (x0 <= x1 && y0 <= y1) {
+        drawTerrain(
+          ctx,
+          plan!,
+          surfaceLooks,
+          surfacePlan!,
+          cache,
+          { x0, y0, x1, y1 },
+          originX,
+          originY,
+        );
+      }
+      ctx.restore();
+    }
+    layerOriginX = originX;
+    layerOriginY = originY;
+    layerScrolls++;
+    scrollMs = performance.now() - started;
+    return true;
   }
 
   function render(scene: Scene): void {
@@ -395,6 +461,6 @@ export function createRenderer(
 
   return {
     render,
-    stats: () => ({ cache: cache.stats(), layerRedraws, layerMs }),
+    stats: () => ({ cache: cache.stats(), layerRedraws, layerMs, layerScrolls, scrollMs }),
   };
 }

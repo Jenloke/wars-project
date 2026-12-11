@@ -13,9 +13,12 @@ export interface FrameSummary {
    * Gaps across a pause in drawing (an idle board) are not counted.
    */
   readonly gapWorst: number;
-  /** Terrain layer redraws, and the longest one. */
+  /** Whole terrain layer redraws, and the longest one. */
   readonly layerRedraws: number;
   readonly layerWorst: number;
+  /** Terrain layer scrolls (only what came into view drawn), and the longest one. */
+  readonly scrolls: number;
+  readonly scrollWorst: number;
 }
 
 interface Sample {
@@ -45,6 +48,7 @@ export class FrameStats {
   private readonly draws: Sample[] = [];
   private readonly gaps: Sample[] = [];
   private readonly layers: Sample[] = [];
+  private readonly scrolled: Sample[] = [];
   /** Time of the previous animation frame, if it drew. */
   private drewAt: number | null = null;
 
@@ -57,15 +61,21 @@ export class FrameStats {
     this.drewAt = drew ? at : null;
   }
 
-  /** The terrain layer was redrawn at `at`, taking `ms`. */
+  /** The whole terrain layer was redrawn at `at`, taking `ms`. */
   layer(at: number, ms: number): void {
     this.layers.push({ at, ms });
+  }
+
+  /** The terrain layer was scrolled at `at`, taking `ms`. */
+  scroll(at: number, ms: number): void {
+    this.scrolled.push({ at, ms });
   }
 
   summary(now: number): FrameSummary {
     prune(this.draws, now);
     prune(this.gaps, now);
     prune(this.layers, now);
+    prune(this.scrolled, now);
     let total = 0;
     for (const sample of this.draws) total += sample.ms;
     return {
@@ -75,6 +85,8 @@ export class FrameStats {
       gapWorst: worst(this.gaps),
       layerRedraws: this.layers.length,
       layerWorst: worst(this.layers),
+      scrolls: this.scrolled.length,
+      scrollWorst: worst(this.scrolled),
     };
   }
 }
