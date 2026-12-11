@@ -20,6 +20,6 @@ export {
   rotateMask,
   unionFrames,
 } from './pieces';
-export { rasterize, type RasterOptions } from './raster';
+export { rasterHeight, rasterize, type RasterOptions } from './raster';
 export { sprites } from './sources';
-export { GRID, hexToRgb, parseSpriteSvg, type Polygon, type SpriteFrame } from './svg';
+export { GRID, hexToRgb, MAX_HEIGHT, parseSpriteSvg, type Polygon, type SpriteFrame } from './svg';

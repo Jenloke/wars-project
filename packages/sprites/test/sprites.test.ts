@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   cornerPieces,
+  GRID,
   hexToRgb,
   MASK_COUNT,
   palette,
   parseSpriteSvg,
+  rasterHeight,
   rasterize,
   rotateFrame,
   rotateMask,
@@ -18,7 +20,11 @@ import {
 } from '../src/index';
 
 function svg(...polygons: string[]): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${polygons.join('')}</svg>`;
+  return tall(48, ...polygons);
+}
+
+function tall(height: number, ...polygons: string[]): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 ${height}">${polygons.join('')}</svg>`;
 }
 
 function polygon(points: string, fill: string = palette.grass): string {
@@ -49,6 +55,14 @@ describe('the shipped sprites', () => {
     }
   });
 
+  it('keep units, icons, interface art and surface pieces one tile tall', () => {
+    // Only objects on the map, terrain and buildings, may reach into the tile above.
+    for (const id of sprites.ids()) {
+      if (id.startsWith('terrain.') || id.startsWith('building.')) continue;
+      for (const frame of sprites.get(id).frames) expect(frame.height, id).toBe(GRID);
+    }
+  });
+
   it('give units two idle frames and team colours', () => {
     const tank = sprites.get('unit.tank');
     expect(tank.frames).toHaveLength(2);
@@ -67,6 +81,22 @@ describe('parsing', () => {
       { points: [0, 0, 48, 0, 48, 48], rgb: hexToRgb(palette.grass), team: -1 },
       { points: [1, 2, 3, 4, 5, 6], rgb: hexToRgb(TEAM_PLACEHOLDERS[2]), team: 2 },
     ]);
+    expect(frame.height).toBe(48);
+  });
+
+  it('reads tall sprites up to two tiles high, in steps of a quarter tile', () => {
+    for (const height of [60, 72, 96]) {
+      expect(parseSpriteSvg(tall(height, polygon('0,0 48,0 48,60')), 'peak.svg').height).toBe(
+        height,
+      );
+    }
+    for (const height of [36, 50, 108]) {
+      expect(() => parseSpriteSvg(tall(height, polygon('0,0 1,0 1,1')), 'peak.svg')).toThrow(
+        /viewBox/,
+      );
+    }
+    const wide = svg(polygon('0,0 1,0 1,1')).replace('0 0 48 48', '0 0 60 72');
+    expect(() => parseSpriteSvg(wide, 'wide.svg')).toThrow(/viewBox/);
   });
 
   it('enforces the art rules', () => {
@@ -99,10 +129,23 @@ describe('sprite IDs and frames', () => {
   it('resolves the first sprite that has art, and accepts sprites added at runtime', () => {
     const library = SpriteLibrary.fromSources({ 'unit/unknown.svg': svg(polygon('0,0 1,0 1,1')) });
     expect(library.resolve(['unit.custom', 'unit.unknown'])?.id).toBe('unit.unknown');
-    const frame: SpriteFrame = { polygons: [{ points: [0, 0, 9, 0, 9, 9], rgb: 0, team: 0 }] };
+    const frame: SpriteFrame = {
+      polygons: [{ points: [0, 0, 9, 0, 9, 9], rgb: 0, team: 0 }],
+      height: GRID,
+    };
     expect(library.add('unit.custom', [frame]).team).toBe(true);
     expect(library.resolve(['unit.custom', 'unit.unknown'])?.id).toBe('unit.custom');
     expect(() => library.get('unit.missing')).toThrow(/Missing sprite "unit.missing"/);
+  });
+
+  it('refuses frames of different heights in one sprite', () => {
+    const source = svg(polygon('0,0 1,0 1,1'));
+    expect(() =>
+      SpriteLibrary.fromSources({
+        'a.f0.svg': source,
+        'a.f1.svg': tall(72, polygon('0,0 1,0 1,1')),
+      }),
+    ).toThrow(/same height/);
   });
 });
 
@@ -148,6 +191,8 @@ describe('corner pieces', () => {
     const frame = parseSpriteSvg(svg(polygon('0,0 10,0 0,10')), 'corner.svg');
     expect(rotateFrame(frame, 1).polygons[0]!.points).toEqual([48, 0, 48, 10, 38, 0]);
     expect(rotateFrame(frame, 4)).toEqual(frame);
+    const peak = parseSpriteSvg(tall(72, polygon('0,0 10,0 0,10')), 'peak.svg');
+    expect(() => rotateFrame(peak, 1)).toThrow(/square/);
     expect([1, 2, 4, 8, 3, 9].map(rotateMask)).toEqual([2, 4, 8, 1, 6, 3]);
   });
 
@@ -245,6 +290,15 @@ describe('rasterizing', () => {
     const mixed = pixelAt(pixels, 37, 18, 18);
     expect(mixed).not.toBe(hexToRgb(palette.sea));
     expect(mixed).not.toBe(hexToRgb(palette.sand));
+  });
+
+  it('rasterises a tall sprite as wide as asked and as high as it scales to', () => {
+    const peak = parseSpriteSvg(tall(72, polygon('0,0 48,0 48,72 0,72')), 'peak.svg');
+    expect(rasterHeight(peak, 96)).toBe(144);
+    expect(rasterHeight(peak, 47)).toBe(71);
+    const pixels = rasterize(peak, 96, { smooth: true });
+    expect(pixels.length).toBe(96 * 144 * 4);
+    expect(painted(pixels)).toBe(96 * 144);
   });
 
   it('recolours team placeholders and shades every painted pixel', () => {

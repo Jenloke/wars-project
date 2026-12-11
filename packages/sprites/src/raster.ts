@@ -198,8 +198,15 @@ function mix(rgb: number, toward: number, amount: number): number {
   return out;
 }
 
+/** Height in pixels of `frame` rasterised `size` pixels wide. */
+export function rasterHeight(frame: SpriteFrame, size: number): number {
+  return Math.round((size * frame.height) / GRID);
+}
+
 /**
- * Paints a sprite frame into a new `size` x `size` RGBA buffer, polygons in order.
+ * Paints a sprite frame into a new RGBA buffer `size` pixels wide and, for a
+ * sprite one tile tall, as many high; a taller one is scaled to match
+ * (`rasterHeight`). Polygons are painted in order.
  * By default edges are hard: a pixel takes a polygon's colour when its centre
  * lies inside it, the same rule as SVG `shape-rendering="crispEdges"`. With
  * `smooth`, edges are anti-aliased (see `fillSmooth`). Because sprites are vector
@@ -212,7 +219,7 @@ export function rasterize(
 ): Uint8ClampedArray<ArrayBuffer> {
   if (!Number.isInteger(size) || size <= 0) throw new Error(`Invalid sprite size ${size}`);
   const width = size;
-  const height = size;
+  const height = rasterHeight(frame, size);
   const out = new Uint8ClampedArray(width * height * 4);
   const scale = size / GRID;
   const { ramp, shade } = options;

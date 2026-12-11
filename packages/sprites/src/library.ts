@@ -53,6 +53,9 @@ export class SpriteLibrary {
   /** Adds or replaces a sprite. */
   add(id: string, frames: readonly SpriteFrame[]): Sprite {
     if (frames.length === 0) throw new Error(`${id}: a sprite needs at least one frame`);
+    if (frames.some((frame) => frame.height !== frames[0]!.height)) {
+      throw new Error(`${id}: every frame of a sprite must be the same height`);
+    }
     const team = frames.some((frame) => frame.polygons.some((polygon) => polygon.team >= 0));
     const sprite: Sprite = { id, frames, team };
     this.sprites.set(id, sprite);

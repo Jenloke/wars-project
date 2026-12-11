@@ -25,6 +25,7 @@ export function rotateMask(mask: number): number {
  * goes to the top right.
  */
 export function rotateFrame(frame: SpriteFrame, turns: number): SpriteFrame {
+  if (frame.height !== GRID) throw new Error('Only a square frame can be turned');
   let polygons = frame.polygons;
   for (let turn = 0; turn < ((turns % 4) + 4) % 4; turn++) {
     polygons = polygons.map((polygon) => {
