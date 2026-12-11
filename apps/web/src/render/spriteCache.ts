@@ -102,9 +102,12 @@ export class SpriteCache {
 
   private paint(sprite: Sprite, frame: number, variant: number, acted: boolean): HTMLCanvasElement {
     const size = this.size;
+    // Smooth edges, like the interface's SVG art. Sprites are still placed on
+    // whole pixels, and art that fills its square still fills every pixel of it.
     const pixels = rasterize(sprite.frames[frame]!, size, {
       ramp: sprite.team ? this.ramps[variant] : undefined,
       shade: acted ? ACTED_SHADE : undefined,
+      smooth: true,
     });
     const canvas = document.createElement('canvas');
     canvas.width = size;
