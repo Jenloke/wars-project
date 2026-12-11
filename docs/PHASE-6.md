@@ -70,18 +70,35 @@ make both checkable. Before changing any drawing:
    `pnpm --filter @tactics/web preview`), on a mid-range laptop. A development server is too
    slow to measure.
 
-| Measure                                                                  | Baseline | After 6.1 | After 6.2 | Budget                 |
-| ------------------------------------------------------------------------ | -------- | --------- | --------- | ---------------------- |
-| Worst frame while dragging the showcase map, zoom 1, 100%                |          |           |           | ≤ 16.7 ms              |
-| Worst frame while dragging the showcase map, zoom 2, 150%                |          |           |           | ≤ 16.7 ms              |
-| Full terrain layer redraw, showcase map, zoom 2                          |          |           |           | ≤ 8 ms                 |
-| Sprite cache after 10 computer-vs-computer days on Tern Reach, zoom 1    |          |           |           | 6.1: ≤ 1.5 × baseline  |
-| Sprite cache after the same game at zoom 2                               |          |           |           | 6.2: ≤ 1.1 × after 6.1 |
-| JS heap after garbage collection, same game                              |          |           |           | ≤ 1.1 × baseline       |
-| Worst frame during a 10-tile move and during a capture, showcase, zoom 2 | n/a      | n/a       |           | ≤ 16.7 ms              |
+| Measure                                                                  | Baseline              | After 6.1 | After 6.2 | Budget                 |
+| ------------------------------------------------------------------------ | --------------------- | --------- | --------- | ---------------------- |
+| Worst frame while dragging the showcase map, zoom 1, 100%                | 4.3 ms                |           |           | ≤ 16.7 ms              |
+| Worst frame while dragging the showcase map, zoom 2, 150%                | 2.5 ms                |           |           | ≤ 16.7 ms              |
+| Full terrain layer redraw, showcase map, zoom 2                          | 1.8 ms                |           |           | ≤ 8 ms                 |
+| Sprite cache after 10 computer-vs-computer days on Tern Reach, zoom 1    | 0.8 MB in 89 canvases |           |           | 6.1: ≤ 1.5 × baseline  |
+| Sprite cache after the same game at zoom 2                               | 3.1 MB in 89 canvases |           |           | 6.2: ≤ 1.1 × after 6.1 |
+| JS heap after garbage collection, same game                              | 5.4 MB                |           |           | ≤ 1.1 × baseline       |
+| Worst frame during a 10-tile move and during a capture, showcase, zoom 2 | n/a                   | n/a       |           | ≤ 16.7 ms              |
 
 6.1 may grow the sprite cache because it draws more pieces per tile. 6.2 may grow it only a
 little: it adds a handful of sprites and otherwise reuses the canvases that already exist.
+
+How the numbers were taken:
+
+- **Machine.** A laptop with an Intel Core i5-10210U and Intel UHD Graphics, 24 GB of
+  memory, Windows 11. Chrome 159 run headless, with the canvas drawn on the GPU (as
+  `chrome://gpu` reports), on the profile build served by `vite preview`.
+- **Frames.** A frame's time is how long the renderer took to draw it: the overlay's "draw
+  worst". The worst of three runs is recorded. Each run drags the showcase map back and
+  forth for five seconds, one pointer move per display refresh, after a warm-up drag so
+  every sprite is already cached. In every run each frame was still shown on the next
+  display refresh, 16.7 ms after the one before (the overlay's "gap worst").
+- **Views.** Zoom 1 at 100% uses a 1366 × 768 view, so the 30 × 20 map has to scroll.
+  Zoom 2 at 150% uses 1280 × 720 CSS pixels, a 1920 × 1080 canvas.
+- **The game.** Both seats are computers on Tern Reach, in a 1920 × 1080 view at 100%,
+  measured as day 11 begins. `Math.random` is seeded before the page loads, so the game's
+  seed, and with it the whole game, is the same in every run and every build. The heap is
+  measured after two forced garbage collections.
 
 ## 3. Phase 6.1: Map rendering
 
