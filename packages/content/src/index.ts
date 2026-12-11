@@ -45,12 +45,15 @@ export {
   MASK_NORTH,
   MASK_SOUTH,
   MASK_WEST,
+  surfaceLayers,
   terrainVisual,
   terrainVisuals,
   unitVisual,
   unitVisuals,
   type AutotileRule,
+  type SurfaceLayer,
   type TerrainVisual,
+  type UnitShadow,
   type UnitVisual,
 } from './visuals';
 export { actionSchema, readSave, saveSchema } from './saves';

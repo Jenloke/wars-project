@@ -5,6 +5,7 @@ import {
   maps,
   MapRegistry,
   ruleset,
+  surfaceLayers,
   terrainVisual,
   TERN_REACH_ASCII,
   ternReach,
@@ -239,8 +240,50 @@ describe('ruleset', () => {
       sprite: 'unit.tank',
       fallback: 'unit.unknown',
       lift: 0,
+      shadow: { sprite: 'ui.groundShadow', alpha: expect.any(Number) },
     });
     expect(unitVisual('anything', 'air').lift).toBeGreaterThan(0);
+  });
+
+  it('shadows ground units and aircraft by move type, and not ships', () => {
+    for (const moveType of ['foot', 'mech', 'tire', 'tread']) {
+      expect(unitVisual('anything', moveType).shadow?.sprite, moveType).toBe('ui.groundShadow');
+    }
+    expect(unitVisual('anything', 'air').shadow?.sprite).toBe('ui.shadow');
+    for (const moveType of ['sea', 'lander', 'hover']) {
+      expect(unitVisual('anything', moveType).shadow, moveType).toBeUndefined();
+    }
+    for (const unit of compiled.units) {
+      const { shadow } = unitVisual(unit.id, compiled.moveTypes[unit.moveType]!);
+      if (shadow !== undefined) expect(shadow.alpha).toBeGreaterThan(0);
+      if (shadow !== undefined) expect(shadow.alpha).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('has well-formed surface layers that terrain names correctly', () => {
+    const ids = surfaceLayers.map((layer) => layer.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(surfaceLayers.map((layer) => layer.order)).size).toBe(ids.length);
+    expect(new Set(surfaceLayers.map((layer) => layer.sprite)).size).toBe(ids.length);
+    for (const layer of surfaceLayers) {
+      // Outlines cross cell sides inside the cell: between the two tile centres.
+      expect(layer.reach, layer.id).toBeGreaterThan(0);
+      expect(layer.reach, layer.id).toBeLessThan(48);
+      // Following `over` names a layer each time and never comes back round.
+      const seen = new Set([layer.id]);
+      for (let next = layer.over; next !== undefined;) {
+        expect(ids, `${layer.id} is laid over ${next}`).toContain(next);
+        expect(seen.has(next), `${layer.id} is laid over itself`).toBe(false);
+        seen.add(next);
+        next = surfaceLayers.find((other) => other.id === next)?.over;
+      }
+    }
+    for (const terrain of compiled.terrain) {
+      const visual = terrainVisual(terrain.id, terrain.isProperty);
+      for (const surface of [visual.ground, visual.cover]) {
+        if (surface !== undefined) expect(ids, terrain.id).toContain(surface);
+      }
+    }
   });
 });
 

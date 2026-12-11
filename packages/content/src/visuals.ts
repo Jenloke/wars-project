@@ -22,6 +22,40 @@ export interface AutotileRule {
   readonly variants?: Readonly<Record<number, string>> | undefined;
 }
 
+/**
+ * A surface drawn on the corner grid, a grid offset from the tiles by half a
+ * tile: a ground (water, sand, grass) or a cover over it (forest canopy). Where
+ * tiles of a surface meet tiles that are not, its pieces draw the edge between
+ * them, so neighbouring tiles of one surface run together as one.
+ */
+export interface SurfaceLayer {
+  readonly id: string;
+  /** Piece prefix: pieces are `<sprite>.<mask>`, such as `ground.grass.7`. */
+  readonly sprite: string;
+  /** Drawing order, lowest first. The lowest layer lies under every cell. */
+  readonly order: number;
+  /**
+   * Where outlines cross a cell side, in grid units from the inside tile's centre:
+   * 24 is on the tile edge, less stays inside the tile, more spills into its neighbour.
+   */
+  readonly reach: number;
+  /** A layer this one is laid over: its tiles count as that layer's too. */
+  readonly over?: string | undefined;
+}
+
+/**
+ * The surfaces, lowest first. Grass is laid over sand, so wherever grass meets
+ * water the sand edge, just past the tile edge, shows from under the grass edge,
+ * just inside it: every coast gets a beach with no extra pieces.
+ */
+export const surfaceLayers: readonly SurfaceLayer[] = [
+  { id: 'water', sprite: 'ground.water', order: 0, reach: 24 },
+  { id: 'sand', sprite: 'ground.sand', order: 1, reach: 27 },
+  { id: 'grass', sprite: 'ground.grass', order: 2, reach: 21, over: 'sand' },
+  { id: 'rock', sprite: 'cover.rock', order: 10, reach: 20 },
+  { id: 'canopy', sprite: 'cover.canopy', order: 11, reach: 20 },
+];
+
 export interface TerrainVisual {
   /** Sprite ID, or the prefix for autotiled sprites. Owned properties use team colours. */
   readonly sprite: string;
@@ -30,6 +64,23 @@ export interface TerrainVisual {
   readonly autotile?: AutotileRule | undefined;
   /** A second autotiled sprite drawn on top, such as coast edges on sea. */
   readonly overlay?: { readonly sprite: string; readonly autotile: AutotileRule } | undefined;
+  /**
+   * Surface the tile lies on. With one, `sprite` is an object standing on that
+   * ground, transparent around it. Without one, the tile is drawn as before
+   * surfaces existed: one opaque sprite over the whole tile.
+   */
+  readonly ground?: string | undefined;
+  /** A surface over the ground that merges with its neighbours, such as forest canopy. */
+  readonly cover?: string | undefined;
+  /** False when the surfaces are the whole look (plains, sea, shoal): no object sprite. */
+  readonly object?: boolean | undefined;
+}
+
+/** A shadow drawn on the ground under a unit, so it stands on the map. */
+export interface UnitShadow {
+  readonly sprite: string;
+  /** Opacity, 0 to 1. */
+  readonly alpha: number;
 }
 
 export interface UnitVisual {
@@ -37,8 +88,10 @@ export interface UnitVisual {
   readonly sprite: string;
   /** Drawn when `sprite` has no art yet, so a new unit is playable before it has any. */
   readonly fallback: string;
-  /** Height above its tile, in sprite grid units (48 to a tile). Lifted units cast a shadow. */
+  /** Height above its tile, in sprite grid units (48 to a tile). */
   readonly lift: number;
+  /** Drawn on the ground under the unit, lifted or not. None for ships. */
+  readonly shadow?: UnitShadow | undefined;
 }
 
 /** Placeholder art for content that has none yet. */
@@ -94,9 +147,25 @@ export function terrainVisual(id: string, isProperty: boolean): TerrainVisual {
 /** How high units of each move type are drawn above their tile. */
 const LIFT_BY_MOVE_TYPE: Readonly<Record<string, number>> = { air: 5 };
 
+/** A contact shadow, so ground units stand on the map rather than float over it. */
+const GROUND_SHADOW: UnitShadow = { sprite: 'ui.groundShadow', alpha: 0.3 };
+
+/**
+ * The shadow under units of each move type. Aircraft cast theirs on the ground
+ * below their lift; ships sit in the water and cast none, as does any move type
+ * not listed.
+ */
+const SHADOW_BY_MOVE_TYPE: Readonly<Record<string, UnitShadow>> = {
+  foot: GROUND_SHADOW,
+  mech: GROUND_SHADOW,
+  tire: GROUND_SHADOW,
+  tread: GROUND_SHADOW,
+  air: { sprite: 'ui.shadow', alpha: 0.3 },
+};
+
 /**
  * Units drawn other than by convention. By convention unit `x` is sprite
- * `unit.x`, lifted according to its move type.
+ * `unit.x`, lifted and shadowed according to its move type.
  */
 export const unitVisuals: Readonly<Record<string, Partial<UnitVisual>>> = {};
 
@@ -106,6 +175,7 @@ export function unitVisual(id: string, moveType: string): UnitVisual {
     sprite: `unit.${id}`,
     fallback: FALLBACK_SPRITES.unit,
     lift: LIFT_BY_MOVE_TYPE[moveType] ?? 0,
+    shadow: SHADOW_BY_MOVE_TYPE[moveType],
     ...unitVisuals[id],
   };
 }
