@@ -13,6 +13,12 @@ const ACTED_SHADE = { rgb: 0x101420, amount: 0.5 } as const;
 
 const NEUTRAL_RAMP = TEAM_RAMPS[NEUTRAL_VARIANT]!.map(hexToRgb);
 
+/** What the cache holds: canvases, and the bytes of pixels they keep (4 per pixel). */
+export interface CacheStats {
+  readonly canvases: number;
+  readonly bytes: number;
+}
+
 /**
  * Canvas copies of sprites at the current tile size, rasterized from the vector
  * source the first time each is drawn. Changing the size (zoom, display scale)
@@ -72,6 +78,20 @@ export class SpriteCache {
       copies[slot] = canvas;
     }
     return canvas;
+  }
+
+  /** How many canvases are held and how much pixel memory they take. */
+  stats(): CacheStats {
+    let canvases = 0;
+    let bytes = 0;
+    for (const copies of this.copies.values()) {
+      for (const canvas of copies) {
+        if (canvas === undefined) continue;
+        canvases++;
+        bytes += canvas.width * canvas.height * 4;
+      }
+    }
+    return { canvases, bytes };
   }
 
   /** Colour variant of a sprite for an owner: 0 for neutral, then one per seat. */

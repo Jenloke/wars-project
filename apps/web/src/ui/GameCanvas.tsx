@@ -1,8 +1,10 @@
 import { NO_TILE, type GameEvent, type TileIndex } from '@tactics/engine';
 import { sprites } from '@tactics/sprites';
 import { useEffect, useRef, useState } from 'react';
+import { DEV_TOOLS } from '../devTools';
 import { cancel, clickTile, moveCursor, panBy, zoomBy } from '../input/interaction';
 import { clampCamera, panToTile, tileAtPoint } from '../render/camera';
+import { startDevOverlay } from '../render/devOverlay';
 import { playback } from '../render/playback';
 import { createRenderer, idleFrameAt, type Renderer } from '../render/renderer';
 import { ruleset, session } from '../session/game';
@@ -128,23 +130,30 @@ export function GameCanvas() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
+    const overlay = DEV_TOOLS && renderer !== null ? startDevOverlay(renderer) : null;
     let lastIdleFrame = -1;
     const frame = (time: number) => {
       const wasAnimating = playback.active;
       const animating = playback.update(time);
       if (wasAnimating && !animating) useUiStore.setState({ animating: false });
       const idleFrame = idleFrameAt(time);
-      if (dirty || animating || wasAnimating || idleFrame !== lastIdleFrame) {
+      const drew = dirty || animating || wasAnimating || idleFrame !== lastIdleFrame;
+      let drawMs = 0;
+      if (drew) {
         dirty = false;
         lastIdleFrame = idleFrame;
+        const started = performance.now();
         renderer?.render({ state: session.getState(), ui: useUiStore.getState(), playback, time });
+        drawMs = performance.now() - started;
       }
+      overlay?.frame(time, drew, drawMs);
       frameHandle = requestAnimationFrame(frame);
     };
     if (renderer !== null) frameHandle = requestAnimationFrame(frame);
 
     return () => {
       cancelAnimationFrame(frameHandle);
+      overlay?.dispose();
       observer.disconnect();
       unsubscribeUi();
       unsubscribeState();

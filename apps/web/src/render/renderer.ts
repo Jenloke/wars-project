@@ -16,7 +16,7 @@ import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
 import type { Playback } from './playback';
-import { SpriteCache } from './spriteCache';
+import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileTerrainLooks, drawTerrain, planTerrain, type TerrainPlan } from './terrainLayer';
 
 /** Drawn around the map, in each interface theme. */
@@ -40,8 +40,18 @@ export interface Scene {
   readonly time: number;
 }
 
+/** Counters for the developer overlay. */
+export interface RendererStats {
+  readonly cache: CacheStats;
+  /** Times the terrain layer has been redrawn since the renderer was made. */
+  readonly layerRedraws: number;
+  /** How long the last terrain layer redraw took, in milliseconds. */
+  readonly layerMs: number;
+}
+
 export interface Renderer {
   render(scene: Scene): void;
+  stats(): RendererStats;
 }
 
 /** Which idle frame to show at `time`. The canvas only needs a redraw when this flips. */
@@ -119,6 +129,8 @@ export function createRenderer(
   let planTerrainOf: readonly number[] | null = null;
   let planOwnerOf: readonly number[] | null = null;
   let layerKey = '';
+  let layerRedraws = 0;
+  let layerMs = 0;
   let background = BACKGROUNDS.dark;
 
   // Per-frame drawing context, set at the top of `render`.
@@ -289,9 +301,12 @@ export function createRenderer(
       layer.width = canvas.width;
       layer.height = canvas.height;
     }
+    const started = performance.now();
     layerCtx!.fillStyle = background;
     layerCtx!.fillRect(0, 0, layer.width, layer.height);
     drawTerrain(layerCtx!, plan, cache, bounds, originX, originY);
+    layerRedraws++;
+    layerMs = performance.now() - started;
   }
 
   function render(scene: Scene): void {
@@ -368,5 +383,8 @@ export function createRenderer(
     else if (ui.cursor !== NO_TILE) drawAtTile(sprite.cursor, ui.cursor, width);
   }
 
-  return { render };
+  return {
+    render,
+    stats: () => ({ cache: cache.stats(), layerRedraws, layerMs }),
+  };
 }
