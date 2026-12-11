@@ -150,11 +150,22 @@ dive, fuel burn per day and crashing, shoals and reefs. New sprites for each.
 **Phase 5: Commanders.** Data-defined commanders with passive modifiers, power
 meter, and powers, plus a selection screen and portraits in the same art style.
 
-**Phase 6: Map editor.** Paint terrain, place properties and units, resize,
+**Phase 6: Map art and animation.** Two parts, each handed over and tagged on its own
+(`phase-6.1`, then `phase-6.2`). The detailed plan is in `docs/PHASE-6.md`.
+- **6.1 Map rendering.** Draw the map as one flowing landscape instead of separate
+  square tiles: a shared ground with rounded shorelines that join at corners, forests
+  and mountain ranges that merge, curved roads, buildings standing on the ground, smooth
+  edges, and no repeating per-tile pattern, all in harmony across terrain types.
+- **6.2 Movement and capture animation.** Smooth unit movement (easing, curved bends,
+  facing the way of travel, gait, settling) and an on-map capture sequence (capture
+  gauge, colour wipe to the new owner), with a speed setting and skip, and no large rise
+  in memory use. Battle animations come later.
+
+**Phase 7: Map editor.** Paint terrain, place properties and units, resize,
 validate (each player has an HQ), import/export JSON and ASCII, playtest from the
 editor.
 
-**Phase 7: P2P multiplayer.** WebRTC data channels (PeerJS or similar), host
+**Phase 8: P2P multiplayer.** WebRTC data channels (PeerJS or similar), host
 authoritative, exchanging Actions only. State hash check each turn to detect desync,
 with reconnect via action-log replay.
 

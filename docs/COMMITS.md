@@ -118,6 +118,8 @@ art(sprites): redraw medium tank turret
 - Branch per unit of work: `<type>/<scope>-<short-name>`, for example
   `feat/engine-transport` or `fix/render-coast-mask`.
 - Each spec phase ends with a tag: `phase-1`, `phase-2`, and so on. The tagged commit
-  is the one where tests pass and the app runs.
+  is the one where tests pass and the app runs. A phase built in parts tags each part
+  (`phase-6.1`, `phase-6.2`), and its last part's commit also gets the phase tag
+  (`phase-6`).
 - Merge with squash only when the branch commits are noise. Otherwise keep the
   commits, since the per-rule history is what makes regressions traceable.
