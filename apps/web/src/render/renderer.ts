@@ -31,8 +31,6 @@ const BACKGROUNDS: Readonly<Record<Theme, string>> = { dark: '#1b2a3a', light: '
 const IDLE_FRAME_MS = 500;
 const RANGE_ALPHA = 0.5;
 const TARGET_ALPHA = 0.6;
-/** Opacity of the shadow under lifted (flying) units. */
-const SHADOW_ALPHA = 0.3;
 /** Opacity of a dived unit, seen through the water. */
 const DIVED_ALPHA = 0.55;
 /** A unit is flagged as low once fuel or ammo drops to this fraction of its maximum. */
@@ -73,11 +71,13 @@ function directionBit(from: TileIndex, to: TileIndex, width: number): number {
   return MASK_WEST;
 }
 
-/** How a unit type is drawn, with its sprite resolved. */
+/** How a unit type is drawn, with its sprites resolved. */
 interface UnitLook {
   readonly sprite: Sprite;
   /** Height above the tile, in grid units. */
   readonly lift: number;
+  /** Drawn on the ground under the unit, however high it is lifted. */
+  readonly shadow: { readonly sprite: Sprite; readonly alpha: number } | undefined;
 }
 
 export function createRenderer(
@@ -96,7 +96,12 @@ export function createRenderer(
   const surfaceLooks = compileSurfaces(ruleset, library);
   const unitLooks: UnitLook[] = ruleset.units.map((unit) => {
     const visual = unitVisual(unit.id, ruleset.moveTypes[unit.moveType]!);
-    return { sprite: library.resolve([visual.sprite, visual.fallback])!, lift: visual.lift };
+    const shadow = visual.shadow && library.find(visual.shadow.sprite);
+    return {
+      sprite: library.resolve([visual.sprite, visual.fallback])!,
+      lift: visual.lift,
+      shadow: shadow && { sprite: shadow, alpha: visual.shadow!.alpha },
+    };
   });
   const sprite = {
     cursor: library.get('ui.cursor'),
@@ -107,7 +112,6 @@ export function createRenderer(
     fuel: library.get('ui.iconFuel'),
     ammo: library.get('ui.iconAmmo'),
     puff: library.get('fx.puff'),
-    shadow: library.find('ui.shadow'),
     submerged: library.find('ui.submerged'),
   };
   const hpDigits: (Sprite | undefined)[] = [];
@@ -164,9 +168,10 @@ export function createRenderer(
     const acted = unit.moved && unit.owner === state.activePlayer;
     const lift = Math.round((look.lift * tile) / GRID);
 
-    if (lift > 0 && sprite.shadow !== undefined) {
-      ctx.globalAlpha = SHADOW_ALPHA;
-      draw(cache.get(sprite.shadow, 0, -1), px, py);
+    // The shadow stays on the ground: ground units stand on it, aircraft fly over it.
+    if (look.shadow !== undefined) {
+      ctx.globalAlpha = look.shadow.alpha;
+      draw(cache.get(look.shadow.sprite, 0, -1), px, py);
     }
     ctx.globalAlpha = unit.dived ? DIVED_ALPHA : 1;
     // Sprites are authored facing right; odd player slots face left. Units that
