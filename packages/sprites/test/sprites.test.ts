@@ -32,6 +32,10 @@ function pixelAt(pixels: Uint8ClampedArray, size: number, x: number, y: number):
   return (pixels[at]! << 16) | (pixels[at + 1]! << 8) | pixels[at + 2]!;
 }
 
+function alphaAt(pixels: Uint8ClampedArray, size: number, x: number, y: number): number {
+  return pixels[(y * size + x) * 4 + 3]!;
+}
+
 describe('the shipped sprites', () => {
   it('all pass the art rules and load at startup', () => {
     expect(sprites.ids().length).toBeGreaterThan(50);
@@ -120,6 +124,34 @@ describe('rasterizing', () => {
     expect(painted(pixels)).toBe(48 * 48);
     expect(pixelAt(pixels, 48, 10, 10)).toBe(hexToRgb(palette.sand));
     expect(pixelAt(pixels, 48, 10, 40)).toBe(hexToRgb(palette.sea));
+  });
+
+  it('smooths edges by how much of each pixel the art covers', () => {
+    const left = parseSpriteSvg(svg(polygon('0,0 24,0 24,48 0,48')), 'left.svg');
+    // At 47 px the edge lands at 23.5 px: column 23 is half covered.
+    const pixels = rasterize(left, 47, { smooth: true });
+    expect(alphaAt(pixels, 47, 23, 10)).toBe(128);
+    expect(alphaAt(pixels, 47, 10, 10)).toBe(255);
+    expect(alphaAt(pixels, 47, 30, 10)).toBe(0);
+    // An edge pixel keeps the art's colour; only its alpha changes.
+    expect(pixelAt(pixels, 47, 23, 10)).toBe(hexToRgb(palette.grass));
+    // On whole pixels a smooth edge is as sharp as a crisp one.
+    expect(rasterize(left, 48, { smooth: true })).toEqual(rasterize(left, 48));
+  });
+
+  it('leaves no seam where polygons meet inside a sprite', () => {
+    const halves = parseSpriteSvg(
+      svg(polygon('0,0 48,0 0,48', palette.sea), polygon('48,0 48,48 0,48', palette.sand)),
+      'halves.svg',
+    );
+    for (const size of [37, 48, 61]) {
+      expect(painted(rasterize(halves, size, { smooth: true })), `${size} px`).toBe(size * size);
+    }
+    // A pixel on the diagonal mixes both colours.
+    const pixels = rasterize(halves, 37, { smooth: true });
+    const mixed = pixelAt(pixels, 37, 18, 18);
+    expect(mixed).not.toBe(hexToRgb(palette.sea));
+    expect(mixed).not.toBe(hexToRgb(palette.sand));
   });
 
   it('recolours team placeholders and shades every painted pixel', () => {
