@@ -125,6 +125,13 @@ describe('art for the shipped content', () => {
     }
     expect(sprites.get('ui.submerged').frames).toHaveLength(2);
   });
+
+  it('has the shadow each unit is drawn over', () => {
+    for (const unit of ruleset.units) {
+      const { shadow } = unitVisual(unit.id, ruleset.moveTypes[unit.moveType]!);
+      if (shadow !== undefined) expect(sprites.has(shadow.sprite), unit.id).toBe(true);
+    }
+  });
 });
 
 describe('surfaces for the shipped content', () => {
