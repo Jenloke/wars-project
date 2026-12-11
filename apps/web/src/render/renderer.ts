@@ -17,7 +17,14 @@ import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
-import { compileTerrainLooks, drawTerrain, planTerrain, type TerrainPlan } from './terrainLayer';
+import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
+import {
+  compileTerrainLooks,
+  drawTerrain,
+  planTerrain,
+  type TerrainPlan,
+  type TileBounds,
+} from './terrainLayer';
 
 /** Drawn around the map, in each interface theme. */
 const BACKGROUNDS: Readonly<Record<Theme, string>> = { dark: '#1b2a3a', light: '#cdd6e1' };
@@ -73,14 +80,6 @@ interface UnitLook {
   readonly lift: number;
 }
 
-/** Tiles of the map inside the view. */
-interface Bounds {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
-
 export function createRenderer(
   canvas: HTMLCanvasElement,
   ruleset: CompiledRuleset,
@@ -94,6 +93,7 @@ export function createRenderer(
   // Content IDs are resolved to sprites once, not per frame. Missing art falls
   // back to placeholders, so new units and buildings draw before they have any.
   const terrainLooks = compileTerrainLooks(ruleset, library);
+  const surfaceLooks = compileSurfaces(ruleset, library);
   const unitLooks: UnitLook[] = ruleset.units.map((unit) => {
     const visual = unitVisual(unit.id, ruleset.moveTypes[unit.moveType]!);
     return { sprite: library.resolve([visual.sprite, visual.fallback])!, lift: visual.lift };
@@ -126,6 +126,7 @@ export function createRenderer(
   const layerCtx = layer.getContext('2d', { alpha: false });
   if (layerCtx === null) throw new Error('Canvas 2D is not available');
   let plan: TerrainPlan | null = null;
+  let surfacePlan: SurfacePlan | null = null;
   let planTerrainOf: readonly number[] | null = null;
   let planOwnerOf: readonly number[] | null = null;
   let layerKey = '';
@@ -285,10 +286,14 @@ export function createRenderer(
   }
 
   /** Redraws the terrain layer if anything it depends on has changed. */
-  function updateLayer(state: GameState, bounds: Bounds): void {
+  function updateLayer(state: GameState, bounds: TileBounds): void {
+    // Structural sharing in the engine means an unchanged array is the same
+    // reference, so these are cheap checks. Surfaces only depend on terrain; a
+    // change of owner only re-plans the objects (buildings in new colours).
+    if (surfacePlan === null || planTerrainOf !== state.terrain) {
+      surfacePlan = planSurfaces(state, surfaceLooks);
+    }
     if (plan === null || planTerrainOf !== state.terrain || planOwnerOf !== state.owner) {
-      // Structural sharing in the engine means an unchanged array is the same
-      // reference, so this is a cheap check.
       plan = planTerrain(state, terrainLooks);
       planTerrainOf = state.terrain;
       planOwnerOf = state.owner;
@@ -304,7 +309,7 @@ export function createRenderer(
     const started = performance.now();
     layerCtx!.fillStyle = background;
     layerCtx!.fillRect(0, 0, layer.width, layer.height);
-    drawTerrain(layerCtx!, plan, cache, bounds, originX, originY);
+    drawTerrain(layerCtx!, plan, surfaceLooks, surfacePlan, cache, bounds, originX, originY);
     layerRedraws++;
     layerMs = performance.now() - started;
   }

@@ -7,20 +7,34 @@ import {
   type AutotileRule,
 } from '@tactics/content';
 import { NO_OWNER, type CompiledRuleset, type GameState } from '@tactics/engine';
-import type { Sprite, SpriteLibrary } from '@tactics/sprites';
+import { GRID, type Sprite, type SpriteLibrary } from '@tactics/sprites';
 import type { SpriteCache } from './spriteCache';
+import { variantAt, type SurfaceLooks, type SurfacePlan } from './surfacePlan';
+
+/**
+ * The terrain layer is drawn in two passes. First the surfaces (water, sand,
+ * grass, canopy) on the corner grid, from `surfacePlan.ts`. Then one object per
+ * tile, row by row from the top: a road, a bridge, a building, a peak, or for
+ * terrain with no ground the whole opaque tile as before surfaces existed.
+ */
+
+/** Variant salt for objects, apart from every surface layer's. */
+const OBJECT_SALT = 1000;
 
 interface Autotile {
   /** Per terrain index: 1 if a neighbour of that terrain counts as connected. */
   readonly connects: Uint8Array;
-  /** Sprite per 4-bit neighbour mask; undefined draws nothing. */
-  readonly variants: readonly (Sprite | undefined)[];
+  /** Per 4-bit neighbour mask: the piece's variants, variant 0 first; empty draws nothing. */
+  readonly pieces: readonly (readonly Sprite[])[];
 }
 
 /** How one terrain type is drawn, with its sprites resolved. */
 export interface TerrainLook {
-  /** Drawn when the terrain does not autotile. */
-  readonly base: Sprite | undefined;
+  /**
+   * The object on the tile when the terrain does not autotile, in its variants;
+   * empty for none. Without a ground it is opaque and covers the whole tile.
+   */
+  readonly object: readonly Sprite[];
   readonly autotile: Autotile | undefined;
   readonly overlay: Autotile | undefined;
 }
@@ -36,12 +50,12 @@ function compileAutotile(
     const index = ruleset.terrainIndex.get(id);
     if (index !== undefined) connects[index] = 1;
   }
-  const variants: (Sprite | undefined)[] = [];
+  const pieces: (readonly Sprite[])[] = [];
   for (let mask = 0; mask < 16; mask++) {
     const id = rule.variants === undefined ? `${sprite}.${mask}` : rule.variants[mask];
-    variants.push(id === undefined ? undefined : library.find(id));
+    pieces.push(id === undefined ? [] : library.variants(id));
   }
-  return { connects, variants };
+  return { connects, pieces };
 }
 
 /** Resolves the content's visual data to sprites, once per ruleset. */
@@ -52,11 +66,18 @@ export function compileTerrainLooks(
   return ruleset.terrain.map((terrain) => {
     const visual = terrainVisual(terrain.id, terrain.isProperty);
     let autotile =
-      visual.autotile && compileAutotile(ruleset, library, visual.sprite, visual.autotile);
+      visual.object !== false && visual.autotile
+        ? compileAutotile(ruleset, library, visual.sprite, visual.autotile)
+        : undefined;
     // Autotiled terrain with no art at all yet falls back like any other.
-    if (autotile?.variants.every((variant) => variant === undefined)) autotile = undefined;
+    if (autotile?.pieces.every((pieces) => pieces.length === 0)) autotile = undefined;
+    let object: readonly Sprite[] = [];
+    if (visual.object !== false && autotile === undefined) {
+      object = library.variants(visual.sprite);
+      if (object.length === 0) object = library.variants(visual.fallback);
+    }
     return {
-      base: autotile ? undefined : library.resolve([visual.sprite, visual.fallback]),
+      object,
       autotile,
       overlay:
         visual.overlay &&
@@ -78,52 +99,116 @@ function neighbourMask(state: GameState, tile: number, connects: Uint8Array): nu
   return mask;
 }
 
-/** The sprites on every tile, worked out once per terrain and ownership change. */
+/** The objects on every tile, worked out once per terrain and ownership change. */
 export interface TerrainPlan {
   readonly width: number;
-  readonly base: readonly (Sprite | undefined)[];
+  readonly object: readonly (Sprite | undefined)[];
   readonly overlay: readonly (Sprite | undefined)[];
   /** Per tile: owner whose colours a building is drawn in, `NO_OWNER` for neutral. */
   readonly owner: readonly number[];
+  /** Height of the tallest object, in grid units: how far objects reach up. */
+  readonly tallest: number;
+}
+
+/** One of `variants`, picked by the tile's position. */
+function pick(variants: readonly Sprite[], tile: number, width: number): Sprite | undefined {
+  return variants[variantAt(tile % width, (tile / width) | 0, OBJECT_SALT, variants.length)];
 }
 
 export function planTerrain(state: GameState, looks: readonly TerrainLook[]): TerrainPlan {
+  const { width } = state;
   const count = state.terrain.length;
-  const base: (Sprite | undefined)[] = new Array<Sprite | undefined>(count);
+  const object: (Sprite | undefined)[] = new Array<Sprite | undefined>(count);
   const overlay: (Sprite | undefined)[] = new Array<Sprite | undefined>(count);
+  let tallest = GRID;
   for (let tile = 0; tile < count; tile++) {
     const look = looks[state.terrain[tile]!]!;
-    base[tile] = look.autotile
-      ? look.autotile.variants[neighbourMask(state, tile, look.autotile.connects)]
-      : look.base;
-    overlay[tile] = look.overlay?.variants[neighbourMask(state, tile, look.overlay.connects)];
+    const sprite = look.autotile
+      ? pick(look.autotile.pieces[neighbourMask(state, tile, look.autotile.connects)]!, tile, width)
+      : pick(look.object, tile, width);
+    object[tile] = sprite;
+    if (sprite !== undefined) tallest = Math.max(tallest, sprite.frames[0]!.height);
+    overlay[tile] = look.overlay
+      ? pick(look.overlay.pieces[neighbourMask(state, tile, look.overlay.connects)]!, tile, width)
+      : undefined;
   }
-  return { width: state.width, base, overlay, owner: state.owner };
+  return { width, object, overlay, owner: state.owner, tallest };
+}
+
+/** Tiles of the map inside the view. */
+export interface TileBounds {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
 }
 
 /**
- * Draws the tiles in columns `x0..x1` and rows `y0..y1` of `plan`, with the
- * map's top-left corner at `(originX, originY)` and tiles `cache.tileSize` wide.
+ * Draws the tiles in columns `x0..x1` and rows `y0..y1`, with the map's top-left
+ * corner at `(originX, originY)` and tiles `cache.tileSize` wide, clipped to the
+ * map. Surfaces first, on the corner grid; then objects one row at a time from
+ * the top, each standing on the bottom of its tile, so a tall one reaches up
+ * over the row above. Rows below the view are drawn too when an object from
+ * there could reach up into it.
  */
 export function drawTerrain(
   ctx: CanvasRenderingContext2D,
   plan: TerrainPlan,
+  surfaces: SurfaceLooks,
+  surfacePlan: SurfacePlan,
   cache: SpriteCache,
-  bounds: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number },
+  bounds: TileBounds,
   originX: number,
   originY: number,
 ): void {
   const tile = cache.tileSize;
-  for (let y = bounds.y0; y <= bounds.y1; y++) {
-    for (let x = bounds.x0; x <= bounds.x1; x++) {
-      const at = y * plan.width + x;
-      const owner = plan.owner[at] ?? NO_OWNER;
-      const px = originX + x * tile;
-      const py = originY + y * tile;
-      const base = plan.base[at];
-      if (base !== undefined) ctx.drawImage(cache.get(base, 0, owner), px, py);
-      const overlay = plan.overlay[at];
-      if (overlay !== undefined) ctx.drawImage(cache.get(overlay, 0, owner), px, py);
+  const mapWidth = plan.width;
+  const mapHeight = surfacePlan.height - 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(originX, originY, mapWidth * tile, mapHeight * tile);
+  ctx.clip();
+
+  // Surfaces: cell (cx, cy) has its corners at the centres of the four tiles
+  // around it, so it sits half a tile up and left of tile (cx, cy). Every cell
+  // lands on whole pixels, odd tile sizes included.
+  const half = tile - Math.floor(tile / 2);
+  const { layers } = surfaces;
+  const { masks, variants, start } = surfacePlan;
+  for (let cy = bounds.y0; cy <= bounds.y1 + 1; cy++) {
+    const py = originY + cy * tile - half;
+    for (let cx = bounds.x0; cx <= bounds.x1 + 1; cx++) {
+      const cell = cy * surfacePlan.width + cx;
+      const px = originX + cx * tile - half;
+      for (let i = start[cell]!; i < layers.length; i++) {
+        const mask = masks[i]![cell]!;
+        if (mask === 0) continue;
+        const piece = layers[i]!.pieces[mask]![variants[i]![cell]!];
+        if (piece !== undefined) ctx.drawImage(cache.get(piece, 0, NO_OWNER), px, py);
+      }
     }
   }
+
+  // Objects, top row first, so nearer rows overlap farther ones.
+  const below = Math.ceil((plan.tallest - GRID) / GRID);
+  const lastRow = Math.min(mapHeight - 1, bounds.y1 + below);
+  for (let y = bounds.y0; y <= lastRow; y++) {
+    const bottom = originY + (y + 1) * tile;
+    for (let x = bounds.x0; x <= bounds.x1; x++) {
+      const at = y * mapWidth + x;
+      const owner = plan.owner[at] ?? NO_OWNER;
+      const px = originX + x * tile;
+      const object = plan.object[at];
+      if (object !== undefined) {
+        const image = cache.get(object, 0, owner);
+        ctx.drawImage(image, px, bottom - image.height);
+      }
+      const overlay = plan.overlay[at];
+      if (overlay !== undefined) {
+        const image = cache.get(overlay, 0, owner);
+        ctx.drawImage(image, px, bottom - image.height);
+      }
+    }
+  }
+  ctx.restore();
 }

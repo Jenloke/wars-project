@@ -84,7 +84,7 @@ export function mapScene(
     const x = tile % width;
     const y = (tile / width) | 0;
     const owner = plan.owner[tile] ?? NO_OWNER;
-    for (const sprite of [plan.base[tile], plan.overlay[tile]]) {
+    for (const sprite of [plan.object[tile], plan.overlay[tile]]) {
       if (sprite !== undefined) terrain.push({ sprite, x, y, owner, flip: false, lift: 0 });
     }
   }

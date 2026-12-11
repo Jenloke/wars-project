@@ -2,6 +2,7 @@ import {
   FACTION_COUNT,
   hexToRgb,
   NEUTRAL_VARIANT,
+  rasterHeight,
   rasterize,
   TEAM_RAMPS,
   type Sprite,
@@ -21,8 +22,10 @@ export interface CacheStats {
 
 /**
  * Canvas copies of sprites at the current tile size, rasterized from the vector
- * source the first time each is drawn. Changing the size (zoom, display scale)
- * drops them, so every size is rendered from the source rather than scaled.
+ * source the first time each is drawn. A copy is a tile wide, and as tall as the
+ * sprite scales to: a tile, or more for a tall object. Changing the size (zoom,
+ * display scale) drops them, so every size is rendered from the source rather
+ * than scaled.
  */
 export class SpriteCache {
   private size = 0;
@@ -102,6 +105,7 @@ export class SpriteCache {
 
   private paint(sprite: Sprite, frame: number, variant: number, acted: boolean): HTMLCanvasElement {
     const size = this.size;
+    const height = rasterHeight(sprite.frames[frame]!, size);
     // Smooth edges, like the interface's SVG art. Sprites are still placed on
     // whole pixels, and art that fills its square still fills every pixel of it.
     const pixels = rasterize(sprite.frames[frame]!, size, {
@@ -111,10 +115,10 @@ export class SpriteCache {
     });
     const canvas = document.createElement('canvas');
     canvas.width = size;
-    canvas.height = size;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (ctx === null) throw new Error('Canvas 2D is not available');
-    ctx.putImageData(new ImageData(pixels, size, size), 0, 0);
+    ctx.putImageData(new ImageData(pixels, size, height), 0, 0);
     return canvas;
   }
 }
