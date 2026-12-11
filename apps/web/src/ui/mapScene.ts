@@ -108,11 +108,10 @@ export function mapScene(
     const x = tile % width;
     const y = (tile / width) | 0;
     const owner = plan.owner[tile] ?? NO_OWNER;
-    for (const sprite of [plan.object[tile], plan.overlay[tile]]) {
-      if (sprite === undefined) continue;
-      const top = y + 1 - sprite.frames[0]!.height / GRID;
-      objects.push({ sprite, x, y: top, owner, flip: false, lift: 0 });
-    }
+    const sprite = plan.object[tile];
+    if (sprite === undefined) continue;
+    const top = y + 1 - sprite.frames[0]!.height / GRID;
+    objects.push({ sprite, x, y: top, owner, flip: false, lift: 0 });
   }
 
   const placed: Placed[] = [];

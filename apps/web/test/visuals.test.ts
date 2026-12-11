@@ -1,15 +1,82 @@
 import {
   FALLBACK_SPRITES,
+  MASK_EAST,
+  MASK_NORTH,
+  MASK_SOUTH,
+  MASK_WEST,
   ruleset as rawRuleset,
+  surfaceLayers,
   terrainVisual,
   unitVisual,
+  type SurfaceLayer,
 } from '@tactics/content';
 import { compileRuleset } from '@tactics/engine';
-import { sprites } from '@tactics/sprites';
+import {
+  CORNER_NE,
+  CORNER_NW,
+  CORNER_SE,
+  CORNER_SW,
+  cornerPieces,
+  GRID,
+  MASK_COUNT,
+  rasterize,
+  sprites,
+  type Sprite,
+} from '@tactics/sprites';
 import { describe, expect, it } from 'vitest';
 import { PORTRAIT_FALLBACK, portraitOf } from '../src/session/armies';
 
 const ruleset = compileRuleset(rawRuleset);
+const visuals = ruleset.terrain.map((terrain) => terrainVisual(terrain.id, terrain.isProperty));
+const lowest = [...surfaceLayers].sort((a, b) => a.order - b.order)[0]!;
+
+/** Layers the shipped terrain lies in: its grounds and covers, and what those are laid over. */
+function layersInUse(): SurfaceLayer[] {
+  const used = new Set<string>([lowest.id]);
+  for (const visual of visuals) {
+    for (let id = visual.ground; id !== undefined;) {
+      used.add(id);
+      id = surfaceLayers.find((layer) => layer.id === id)?.over;
+    }
+    if (visual.cover !== undefined) used.add(visual.cover);
+  }
+  return surfaceLayers.filter((layer) => used.has(layer.id));
+}
+
+/** Alpha of every pixel along one side of a sprite drawn 48 px wide with hard edges. */
+type Side = 'north' | 'east' | 'south' | 'west';
+function sideAlpha(sprite: Sprite, side: Side): number[] {
+  const pixels = rasterize(sprite.frames[0]!, GRID);
+  const height = pixels.length / 4 / GRID;
+  const out: number[] = [];
+  for (let i = 0; i < GRID; i++) {
+    const [x, y] =
+      side === 'north'
+        ? [i, 0]
+        : side === 'south'
+          ? [i, height - 1]
+          : side === 'west'
+            ? [0, height - GRID + i]
+            : [GRID - 1, height - GRID + i];
+    out.push(pixels[(y * GRID + x) * 4 + 3]!);
+  }
+  return out;
+}
+
+/** The pixels painted along a side, as [first, last], or null if none. */
+function span(alpha: readonly number[]): [number, number] | null {
+  const first = alpha.findIndex((a) => a > 0);
+  if (first < 0) return null;
+  return [first, alpha.length - 1 - [...alpha].reverse().findIndex((a) => a > 0)];
+}
+
+/** Each side of a cell, with the corners at its two ends, in the order its pixels run. */
+const SIDES: readonly (readonly [Side, number, number])[] = [
+  ['north', CORNER_NW, CORNER_NE],
+  ['east', CORNER_NE, CORNER_SE],
+  ['south', CORNER_SW, CORNER_SE],
+  ['west', CORNER_NW, CORNER_SW],
+];
 
 describe('art for the shipped content', () => {
   it('gives every unit its own team-coloured sprite with an idle cycle', () => {
@@ -22,9 +89,10 @@ describe('art for the shipped content', () => {
     }
   });
 
-  it('gives every terrain its own sprite, or every variant it autotiles to', () => {
-    for (const terrain of ruleset.terrain) {
-      const visual = terrainVisual(terrain.id, terrain.isProperty);
+  it('gives every terrain with an object its own sprite, or every piece it autotiles to', () => {
+    ruleset.terrain.forEach((terrain, i) => {
+      const visual = visuals[i]!;
+      if (visual.object === false) return;
       if (visual.autotile === undefined) {
         expect(sprites.has(visual.sprite), `${terrain.id}: ${visual.sprite}`).toBe(true);
         // Properties are drawn in their owner's colours.
@@ -38,7 +106,7 @@ describe('art for the shipped content', () => {
           expect(sprites.has(id), `${terrain.id}: ${id}`).toBe(true);
         }
       }
-    }
+    });
   });
 
   it('gives every commander a portrait in team colours, with a silhouette for any without', () => {
@@ -52,9 +120,98 @@ describe('art for the shipped content', () => {
 
   it('has placeholder art and the markers the renderer draws', () => {
     for (const id of Object.values(FALLBACK_SPRITES)) expect(sprites.has(id)).toBe(true);
-    for (const id of ['ui.cursor', 'ui.moveTile', 'ui.attackTile', 'ui.shadow', 'fx.puff']) {
+    for (const id of ['ui.cursor', 'ui.moveTile', 'ui.attackTile', 'fx.puff']) {
       expect(sprites.has(id)).toBe(true);
     }
     expect(sprites.get('ui.submerged').frames).toHaveLength(2);
+  });
+});
+
+describe('surfaces for the shipped content', () => {
+  it('lays every shipped terrain on a ground', () => {
+    ruleset.terrain.forEach((terrain, i) => {
+      expect(visuals[i]!.ground, terrain.id).toBeDefined();
+    });
+  });
+
+  it('has every piece of every layer in use, drawn or made by turning', () => {
+    for (const layer of layersInUse()) {
+      const pieces = cornerPieces(sprites, layer.sprite);
+      expect(pieces[15]!.length, `${layer.id} 15`).toBeGreaterThan(0);
+      // The lowest layer lies under every cell, so only its whole piece shows.
+      if (layer === lowest) continue;
+      for (let mask = 1; mask < MASK_COUNT; mask++) {
+        expect(pieces[mask]!.length, `${layer.id} ${mask}`).toBeGreaterThan(0);
+      }
+    }
+    // The ground under every cell has variants, so open water does not repeat.
+    expect(cornerPieces(sprites, lowest.sprite)[15]!.length).toBeGreaterThan(1);
+  });
+
+  it('keeps the seam contract: edges cross every cell side at the layer’s reach', () => {
+    for (const layer of layersInUse()) {
+      const pieces = cornerPieces(sprites, layer.sprite);
+      for (let mask = 1; mask < MASK_COUNT; mask++) {
+        if (layer === lowest && mask !== 15) continue;
+        for (const piece of pieces[mask]!) {
+          for (const [side, start, end] of SIDES) {
+            const alpha = sideAlpha(piece, side);
+            const name = `${piece.id} ${side}`;
+            const startIn = (mask & start) !== 0;
+            const endIn = (mask & end) !== 0;
+            if (startIn && endIn)
+              expect(
+                alpha.every((a) => a === 255),
+                name,
+              ).toBe(true);
+            else if (!startIn && !endIn)
+              expect(
+                alpha.every((a) => a === 0),
+                name,
+              ).toBe(true);
+            else {
+              // One run of paint from the inside corner, ending at the reach.
+              const painted = startIn ? alpha : [...alpha].reverse();
+              const run = painted.findIndex((a) => a === 0);
+              expect(Math.abs(run - layer.reach), `${name} crosses at ${run}`).toBeLessThanOrEqual(
+                1,
+              );
+              expect(
+                painted.slice(run).every((a) => a === 0),
+                `${name} is one run`,
+              ).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('lines up autotiled pieces: each connected side is painted over the same span', () => {
+    const bits: readonly (readonly [number, Side])[] = [
+      [MASK_NORTH, 'north'],
+      [MASK_EAST, 'east'],
+      [MASK_SOUTH, 'south'],
+      [MASK_WEST, 'west'],
+    ];
+    ruleset.terrain.forEach((terrain, i) => {
+      const rule = visuals[i]!.autotile;
+      if (rule === undefined) return;
+      for (const [bit, side] of bits) {
+        const spans = new Set<string>();
+        for (let mask = 1; mask < 16; mask++) {
+          if ((mask & bit) === 0) continue;
+          const id = rule.variants?.[mask] ?? `${visuals[i]!.sprite}.${mask}`;
+          for (const piece of sprites.variants(id)) {
+            const painted = span(sideAlpha(piece, side));
+            // A set that maps masks to a few pieces (a bridge runs one way only)
+            // may leave a side unpainted; a full set connects on every side it should.
+            if (painted === null && rule.variants !== undefined) continue;
+            spans.add(JSON.stringify(painted));
+          }
+        }
+        expect([...spans], `${terrain.id} ${side}`).toHaveLength(1);
+      }
+    });
   });
 });

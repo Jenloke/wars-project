@@ -62,8 +62,6 @@ export interface TerrainVisual {
   /** Drawn when `sprite` has no art yet. */
   readonly fallback: string;
   readonly autotile?: AutotileRule | undefined;
-  /** A second autotiled sprite drawn on top, such as coast edges on sea. */
-  readonly overlay?: { readonly sprite: string; readonly autotile: AutotileRule } | undefined;
   /**
    * Surface the tile lies on. With one, `sprite` is an object standing on that
    * ground, transparent around it. Without one, the tile is drawn as before
@@ -102,20 +100,6 @@ export const FALLBACK_SPRITES = {
 } as const;
 
 const ROAD_NETWORK = ['road', 'bridge', 'city', 'base', 'hq', 'port', 'airport'];
-/** Terrain a coastline is drawn against. */
-const LAND = [
-  'plains',
-  'road',
-  'forest',
-  'mountain',
-  'city',
-  'base',
-  'hq',
-  'shoal',
-  'port',
-  'airport',
-];
-const COAST = { sprite: 'terrain.coast', autotile: { connectsTo: LAND } };
 
 /** A bridge runs north-south only when it has no east or west connection. */
 function bridgeVariants(): Record<number, string> {
@@ -130,12 +114,29 @@ function bridgeVariants(): Record<number, string> {
 /**
  * Terrain drawn other than by convention. By convention terrain `x` is sprite
  * `terrain.x`, and a property `x` is `building.x` in its owner's colours.
+ *
+ * Every shipped terrain lies on a ground, so the map is one continuous surface:
+ * coasts, beaches and the edges of fields are drawn where grounds meet. Its
+ * sprite is then an object standing on that ground, or nothing where the
+ * ground is the whole look.
  */
 export const terrainVisuals: Readonly<Record<string, Partial<TerrainVisual>>> = {
-  road: { autotile: { connectsTo: ROAD_NETWORK } },
-  bridge: { autotile: { connectsTo: ROAD_NETWORK, variants: bridgeVariants() } },
-  sea: { overlay: COAST },
-  reef: { overlay: COAST },
+  plains: { ground: 'grass', object: false },
+  road: { ground: 'grass', autotile: { connectsTo: ROAD_NETWORK } },
+  bridge: {
+    ground: 'water',
+    autotile: { connectsTo: ROAD_NETWORK, variants: bridgeVariants() },
+  },
+  forest: { ground: 'grass' },
+  mountain: { ground: 'grass' },
+  sea: { ground: 'water', object: false },
+  city: { ground: 'grass' },
+  base: { ground: 'grass' },
+  hq: { ground: 'grass' },
+  shoal: { ground: 'sand', object: false },
+  reef: { ground: 'water' },
+  port: { ground: 'grass' },
+  airport: { ground: 'grass' },
 };
 
 /** How terrain `id` is drawn. `isProperty` picks the building convention. */

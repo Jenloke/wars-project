@@ -62,6 +62,7 @@ describe('art in the interface', () => {
       forest: { ground: 'grass', cover: 'canopy' },
       plains: { ground: 'grass', object: false },
       road: { ground: 'grass' },
+      city: { ground: undefined },
     };
     const visualOf = (id: string, isProperty: boolean) => ({
       ...terrainVisual(id, isProperty),

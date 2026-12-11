@@ -229,12 +229,19 @@ describe('ruleset', () => {
   });
 
   it('draws terrain and units by convention unless a visual says otherwise', () => {
-    expect(terrainVisual('forest', false)).toEqual({
+    expect(terrainVisual('forest', false)).toMatchObject({
       sprite: 'terrain.forest',
       fallback: 'terrain.unknown',
+      ground: 'grass',
     });
-    expect(terrainVisual('city', true)).toMatchObject({ sprite: 'building.city' });
-    expect(terrainVisual('sea', false).overlay?.sprite).toBe('terrain.coast');
+    expect(terrainVisual('city', true)).toMatchObject({ sprite: 'building.city', ground: 'grass' });
+    // Open ground is drawn by its surface alone.
+    expect(terrainVisual('sea', false)).toMatchObject({ ground: 'water', object: false });
+    // Terrain with no visual entry has no ground, and is drawn as one opaque sprite.
+    expect(terrainVisual('swamp', false)).toEqual({
+      sprite: 'terrain.swamp',
+      fallback: 'terrain.unknown',
+    });
     expect(terrainVisual('road', false).autotile?.connectsTo).toContain('bridge');
     expect(unitVisual('tank', 'tread')).toEqual({
       sprite: 'unit.tank',

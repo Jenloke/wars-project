@@ -36,7 +36,6 @@ export interface TerrainLook {
    */
   readonly object: readonly Sprite[];
   readonly autotile: Autotile | undefined;
-  readonly overlay: Autotile | undefined;
 }
 
 function compileAutotile(
@@ -76,13 +75,7 @@ export function compileTerrainLooks(
       object = library.variants(visual.sprite);
       if (object.length === 0) object = library.variants(visual.fallback);
     }
-    return {
-      object,
-      autotile,
-      overlay:
-        visual.overlay &&
-        compileAutotile(ruleset, library, visual.overlay.sprite, visual.overlay.autotile),
-    };
+    return { object, autotile };
   });
 }
 
@@ -103,7 +96,6 @@ function neighbourMask(state: GameState, tile: number, connects: Uint8Array): nu
 export interface TerrainPlan {
   readonly width: number;
   readonly object: readonly (Sprite | undefined)[];
-  readonly overlay: readonly (Sprite | undefined)[];
   /** Per tile: owner whose colours a building is drawn in, `NO_OWNER` for neutral. */
   readonly owner: readonly number[];
   /** Height of the tallest object, in grid units: how far objects reach up. */
@@ -119,7 +111,6 @@ export function planTerrain(state: GameState, looks: readonly TerrainLook[]): Te
   const { width } = state;
   const count = state.terrain.length;
   const object: (Sprite | undefined)[] = new Array<Sprite | undefined>(count);
-  const overlay: (Sprite | undefined)[] = new Array<Sprite | undefined>(count);
   let tallest = GRID;
   for (let tile = 0; tile < count; tile++) {
     const look = looks[state.terrain[tile]!]!;
@@ -128,11 +119,8 @@ export function planTerrain(state: GameState, looks: readonly TerrainLook[]): Te
       : pick(look.object, tile, width);
     object[tile] = sprite;
     if (sprite !== undefined) tallest = Math.max(tallest, sprite.frames[0]!.height);
-    overlay[tile] = look.overlay
-      ? pick(look.overlay.pieces[neighbourMask(state, tile, look.overlay.connects)]!, tile, width)
-      : undefined;
   }
-  return { width, object, overlay, owner: state.owner, tallest };
+  return { width, object, owner: state.owner, tallest };
 }
 
 /** Tiles of the map inside the view. */
@@ -201,11 +189,6 @@ export function drawTerrain(
       const object = plan.object[at];
       if (object !== undefined) {
         const image = cache.get(object, 0, owner);
-        ctx.drawImage(image, px, bottom - image.height);
-      }
-      const overlay = plan.overlay[at];
-      if (overlay !== undefined) {
-        const image = cache.get(overlay, 0, owner);
         ctx.drawImage(image, px, bottom - image.height);
       }
     }
