@@ -28,9 +28,9 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
   // Symbol IDs must be unique in the page and plain enough for a URL fragment.
   const prefix = `map${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
 
-  const { symbols, terrain, units } = useMemo(() => {
+  const { symbols, surfaces, objects, units } = useMemo(() => {
     const defined = new Map<string, SymbolDef>();
-    const use = (sprite: Sprite, frame: number, owner: number): string => {
+    const symbolFor = (sprite: Sprite, frame: number, owner: number): string => {
       const ramp = sprite.team && owner >= 0 ? ramps[owner % ramps.length] : undefined;
       const key = `${sprite.id}|${frame}|${ramp?.join(',') ?? ''}`;
       let symbol = defined.get(key);
@@ -41,17 +41,16 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
       return `#${symbol.id}`;
     };
     const at = (placed: Placed) => `translate(${placed.x * GRID} ${placed.y * GRID})`;
-
-    const terrainUses = scene.terrain.map((placed, i) => (
+    const place = (placed: Placed, i: number) => (
       <use
         key={i}
-        href={use(placed.sprite, 0, placed.owner)}
+        href={symbolFor(placed.sprite, 0, placed.owner)}
         x={placed.x * GRID}
         y={placed.y * GRID}
         width={GRID}
-        height={GRID}
+        height={placed.sprite.frames[0]!.height}
       />
-    ));
+    );
 
     const unitUses = scene.units.map((placed, i) => {
       const frames: ReactNode[] = [];
@@ -61,7 +60,7 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
           <use
             key={frame}
             className={count > 1 ? `idle-frame-${frame}` : undefined}
-            href={use(placed.sprite, frame, placed.owner)}
+            href={symbolFor(placed.sprite, frame, placed.owner)}
             y={-placed.lift}
             width={GRID}
             height={GRID}
@@ -74,7 +73,7 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
           {placed.lift > 0 && scene.shadow !== undefined && (
             <use
               className="map-shadow"
-              href={use(scene.shadow, 0, -1)}
+              href={symbolFor(scene.shadow, 0, -1)}
               width={GRID}
               height={GRID}
             />
@@ -84,7 +83,15 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
       );
     });
 
-    return { symbols: [...defined.values()], terrain: terrainUses, units: unitUses };
+    const surfaceUses = scene.surfaces.map(place);
+    const objectUses = scene.objects.map(place);
+    // Listed last: placing sprites is what defines their symbols.
+    return {
+      symbols: [...defined.values()],
+      surfaces: surfaceUses,
+      objects: objectUses,
+      units: unitUses,
+    };
   }, [scene, ramps, prefix]);
 
   return (
@@ -97,12 +104,17 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
     >
       <defs>
         {symbols.map((symbol) => (
-          <symbol key={symbol.id} id={symbol.id} viewBox={`0 0 ${GRID} ${GRID}`}>
+          <symbol
+            key={symbol.id}
+            id={symbol.id}
+            viewBox={`0 0 ${GRID} ${symbol.sprite.frames[0]!.height}`}
+          >
             <SpriteShapes sprite={symbol.sprite} frame={symbol.frame} ramp={symbol.ramp} />
           </symbol>
         ))}
       </defs>
-      <g>{terrain}</g>
+      <g>{surfaces}</g>
+      <g>{objects}</g>
       <g>{units}</g>
     </svg>
   );

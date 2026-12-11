@@ -1,4 +1,9 @@
-import { FALLBACK_SPRITES, ruleset as rawRuleset } from '@tactics/content';
+import {
+  FALLBACK_SPRITES,
+  ruleset as rawRuleset,
+  terrainVisual,
+  type TerrainVisual,
+} from '@tactics/content';
 import { compileRuleset } from '@tactics/engine';
 import { sprites } from '@tactics/sprites';
 import { describe, expect, it } from 'vitest';
@@ -38,14 +43,40 @@ describe('art in the interface', () => {
 
   it('shows every terrain by its own art, autotiled terrain by a sample piece', () => {
     for (let type = 0; type < ruleset.terrain.length; type++) {
-      const id = drawn(terrainArt(ruleset, type));
-      expect(id, ruleset.terrain[type]!.id).toBeDefined();
-      expect(placeholders.has(id!), `${ruleset.terrain[type]!.id} shows a placeholder`).toBe(false);
+      const name = ruleset.terrain[type]!.id;
+      const stack = terrainArt(ruleset, type);
+      expect(stack.length, name).toBeGreaterThan(0);
+      for (const layer of stack) {
+        const id = drawn(layer);
+        expect(id, `${name}: ${layer.join()}`).toBeDefined();
+        expect(placeholders.has(id!), `${name} shows a placeholder`).toBe(false);
+      }
     }
-    expect(drawn(terrainArt(ruleset, ruleset.terrainIndex.get('road')!))).toBe('terrain.road.10');
-    expect(drawn(terrainArt(ruleset, ruleset.terrainIndex.get('bridge')!))).toBe(
-      'terrain.bridge.h',
-    );
+    const top = (id: string) => drawn(terrainArt(ruleset, ruleset.terrainIndex.get(id)!).at(-1)!);
+    expect(top('road')).toBe('terrain.road.10');
+    expect(top('bridge')).toBe('terrain.bridge.h');
+  });
+
+  it('stacks a terrain’s ground, cover and object in its card art', () => {
+    const surfaces: Readonly<Record<string, Partial<TerrainVisual>>> = {
+      forest: { ground: 'grass', cover: 'canopy' },
+      plains: { ground: 'grass', object: false },
+      road: { ground: 'grass' },
+    };
+    const visualOf = (id: string, isProperty: boolean) => ({
+      ...terrainVisual(id, isProperty),
+      ...surfaces[id],
+    });
+    const art = (id: string) => terrainArt(ruleset, ruleset.terrainIndex.get(id)!, visualOf);
+    expect(art('forest')).toEqual([
+      ['ground.grass.15'],
+      ['cover.canopy.15'],
+      ['terrain.forest', 'terrain.unknown'],
+    ]);
+    expect(art('plains')).toEqual([['ground.grass.15']]);
+    expect(art('road')).toEqual([['ground.grass.15'], ['terrain.road.10', 'terrain.unknown']]);
+    // Terrain with no ground is its one opaque sprite.
+    expect(art('city')).toEqual([['building.city', 'building.unknown']]);
   });
 
   it('falls back to placeholder art for content without any', () => {

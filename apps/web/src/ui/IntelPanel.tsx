@@ -21,7 +21,7 @@ import { intelSide, tileBox, type Side } from './hudLayout';
 import type { IconName } from './icons';
 import { coverOf, fullHpCover, levelOf, shownUnit } from './intel';
 import { terrainArt, unitArt } from './spriteArt';
-import { Icon, SpriteSvg } from './SpriteSvg';
+import { Icon, SpriteStack, SpriteSvg } from './SpriteSvg';
 
 /** Defence is shown out of this many stars, or more for terrain that gives more. */
 const MAX_STARS = 4;
@@ -258,7 +258,7 @@ function TileCard({ state, tile }: { state: GameState; tile: TileIndex }) {
     >
       <header className="intel-head">
         <span className="intel-thumb">
-          <SpriteSvg sprite={terrainArt(ruleset, type)} ramp={ramp} size={36} />
+          <SpriteStack layers={terrainArt(ruleset, type)} ramp={ramp} size={36} />
         </span>
         <div className="intel-title">
           <h2>{terrain.name}</h2>

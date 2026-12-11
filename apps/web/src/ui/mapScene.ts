@@ -7,12 +7,17 @@ import {
   type PlayerIndex,
   type TileIndex,
 } from '@tactics/engine';
-import type { Sprite, SpriteLibrary } from '@tactics/sprites';
+import { GRID, type Sprite, type SpriteLibrary } from '@tactics/sprites';
+import { compileSurfaces, planSurfaces } from '../render/surfacePlan';
 import { compileTerrainLooks, planTerrain } from '../render/terrainLayer';
 
-/** A sprite placed on a tile of the map. */
+/** A sprite placed on the map. */
 export interface Placed {
   readonly sprite: Sprite;
+  /**
+   * Its top-left corner, in tiles. Surface pieces sit half a tile up and left
+   * of a tile, and a tall object stands on its tile and reaches above it.
+   */
   readonly x: number;
   readonly y: number;
   /** Seat whose colours it takes, or `NO_OWNER` for neutral. */
@@ -27,8 +32,10 @@ export interface Placed {
 export interface MapScene {
   readonly width: number;
   readonly height: number;
-  /** Terrain, buildings and overlays such as coasts, in drawing order. */
-  readonly terrain: readonly Placed[];
+  /** Surface pieces on the corner grid (water, sand, grass, canopy), in drawing order. */
+  readonly surfaces: readonly Placed[];
+  /** Objects on the tiles (roads, buildings, peaks, terrain with no ground), top row first. */
+  readonly objects: readonly Placed[];
   /** Units, from the top row down, so lower ones overlap the ones above. */
   readonly units: readonly Placed[];
   /** Drawn under lifted units, if there is art for it. */
@@ -68,8 +75,10 @@ export function musterAtBuildings(ruleset: CompiledRuleset, state: GameState): S
 
 /**
  * Lays out `state`'s terrain and buildings, the way the board draws them, with
- * `units` on top. Sprites are found by the same visual data the renderer uses,
- * so new content appears here as soon as it has art.
+ * `units` on top: surfaces on the corner grid from the same plan, then objects
+ * row by row from the top, tall ones included. Sprites are found by the same
+ * visual data the renderer uses, so new content appears here as soon as it has
+ * art. The picture's edges clip what reaches past the map, as on the board.
  */
 export function mapScene(
   ruleset: CompiledRuleset,
@@ -78,14 +87,31 @@ export function mapScene(
   units: readonly SceneUnit[],
 ): MapScene {
   const { width, height } = state;
+  const surfaceLooks = compileSurfaces(ruleset, library);
+  const surfacePlan = planSurfaces(state, surfaceLooks);
+  const surfaces: Placed[] = [];
+  for (let cy = 0; cy < surfacePlan.height; cy++) {
+    for (let cx = 0; cx < surfacePlan.width; cx++) {
+      const cell = cy * surfacePlan.width + cx;
+      for (let i = surfacePlan.start[cell]!; i < surfaceLooks.layers.length; i++) {
+        const mask = surfacePlan.masks[i]![cell]!;
+        const sprite = surfaceLooks.layers[i]!.pieces[mask]![surfacePlan.variants[i]![cell]!];
+        if (mask === 0 || sprite === undefined) continue;
+        surfaces.push({ sprite, x: cx - 0.5, y: cy - 0.5, owner: NO_OWNER, flip: false, lift: 0 });
+      }
+    }
+  }
+
   const plan = planTerrain(state, compileTerrainLooks(ruleset, library));
-  const terrain: Placed[] = [];
+  const objects: Placed[] = [];
   for (let tile = 0; tile < state.terrain.length; tile++) {
     const x = tile % width;
     const y = (tile / width) | 0;
     const owner = plan.owner[tile] ?? NO_OWNER;
     for (const sprite of [plan.object[tile], plan.overlay[tile]]) {
-      if (sprite !== undefined) terrain.push({ sprite, x, y, owner, flip: false, lift: 0 });
+      if (sprite === undefined) continue;
+      const top = y + 1 - sprite.frames[0]!.height / GRID;
+      objects.push({ sprite, x, y: top, owner, flip: false, lift: 0 });
     }
   }
 
@@ -105,5 +131,5 @@ export function mapScene(
       lift: visual.lift,
     });
   }
-  return { width, height, terrain, units: placed, shadow: library.find('ui.shadow') };
+  return { width, height, surfaces, objects, units: placed, shadow: library.find('ui.shadow') };
 }
