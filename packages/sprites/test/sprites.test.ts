@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cornerPieces,
   hexToRgb,
+  MASK_COUNT,
   palette,
   parseSpriteSvg,
   rasterize,
+  rotateFrame,
+  rotateMask,
   SpriteLibrary,
   spriteIdOf,
   sprites,
   TEAM_PLACEHOLDERS,
   teamRamp,
+  unionFrames,
   type SpriteFrame,
 } from '../src/index';
 
@@ -98,6 +103,94 @@ describe('sprite IDs and frames', () => {
     expect(library.add('unit.custom', [frame]).team).toBe(true);
     expect(library.resolve(['unit.custom', 'unit.unknown'])?.id).toBe('unit.custom');
     expect(() => library.get('unit.missing')).toThrow(/Missing sprite "unit.missing"/);
+  });
+});
+
+describe('variants', () => {
+  const source = svg(polygon('0,0 1,0 1,1'));
+
+  it('are found as .v<n> after the sprite itself, in order', () => {
+    const library = SpriteLibrary.fromSources({
+      'terrain/forest.svg': source,
+      'terrain/forest.v1.svg': source,
+      'terrain/forest.v2.svg': source,
+    });
+    expect(library.variants('terrain.forest').map((sprite) => sprite.id)).toEqual([
+      'terrain.forest',
+      'terrain.forest.v1',
+      'terrain.forest.v2',
+    ]);
+    expect(library.variants('terrain.missing')).toEqual([]);
+    // Animation frames keep their own suffix.
+    expect(spriteIdOf('unit/tank.v1.f1.svg')).toEqual({ id: 'unit.tank.v1', frame: 1 });
+  });
+
+  it('refuses gaps, and a variant without the sprite itself', () => {
+    expect(() => SpriteLibrary.fromSources({ 'a.svg': source, 'a.v2.svg': source })).toThrow(
+      /a.v2: variants must be numbered from v1 without gaps/,
+    );
+    expect(() => SpriteLibrary.fromSources({ 'a.v1.svg': source })).toThrow(/after a$/);
+  });
+});
+
+describe('corner pieces', () => {
+  /** A triangle in the top-left corner of the cell, and pieces drawn for masks 1, 3, 7, 15. */
+  const corner = '0,0 24,0 0,24';
+  const drawnMasks = (): Record<string, string> => ({
+    'ground/test.1.svg': svg(polygon(corner)),
+    'ground/test.1.v1.svg': svg(polygon(corner, palette.grassDark)),
+    'ground/test.3.svg': svg(polygon('0,0 48,0 48,24 0,24')),
+    'ground/test.7.svg': svg(polygon('0,0 48,0 48,48 24,48 0,24')),
+    'ground/test.15.svg': svg(polygon('0,0 48,0 48,48 0,48')),
+  });
+
+  it('turn a quarter turn clockwise: (0, 0) goes to (48, 0), corner 1 to corner 2', () => {
+    const frame = parseSpriteSvg(svg(polygon('0,0 10,0 0,10')), 'corner.svg');
+    expect(rotateFrame(frame, 1).polygons[0]!.points).toEqual([48, 0, 48, 10, 38, 0]);
+    expect(rotateFrame(frame, 4)).toEqual(frame);
+    expect([1, 2, 4, 8, 3, 9].map(rotateMask)).toEqual([2, 4, 8, 1, 6, 3]);
+  });
+
+  it('make every missing mask by turning a drawn one, variants and all', () => {
+    const library = SpriteLibrary.fromSources(drawnMasks());
+    const pieces = cornerPieces(library, 'ground.test');
+    expect(pieces).toHaveLength(MASK_COUNT);
+    expect(pieces[0]).toEqual([]);
+    for (let mask = 1; mask < MASK_COUNT; mask++) {
+      expect(pieces[mask]!.length, `mask ${mask}`).toBeGreaterThan(0);
+    }
+    // Mask 2 is mask 1 turned once, and keeps its variant; mask 8 is three turns.
+    const one = library.get('ground.test.1').frames[0]!;
+    expect(pieces[2]!.map((sprite) => sprite.id)).toEqual(['ground.test.2', 'ground.test.2.v1']);
+    expect(pieces[2]![0]!.frames[0]).toEqual(rotateFrame(one, 1));
+    expect(pieces[8]![0]!.frames[0]).toEqual(rotateFrame(one, 3));
+    expect(pieces[12]![0]!.frames[0]).toEqual(
+      rotateFrame(library.get('ground.test.3').frames[0]!, 2),
+    );
+    expect(library.isDerived('ground.test.2')).toBe(true);
+    expect(library.isDerived('ground.test.1')).toBe(false);
+  });
+
+  it('lay the two single corners together for opposite corners', () => {
+    const library = SpriteLibrary.fromSources(drawnMasks());
+    const pieces = cornerPieces(library, 'ground.test');
+    const [nw, se] = [pieces[1]![0]!, pieces[4]![0]!];
+    expect(pieces[5]![0]!.frames[0]).toEqual(unionFrames(nw.frames[0]!, se.frames[0]!));
+    expect(pieces[10]![0]!.frames[0]!.polygons).toHaveLength(2);
+  });
+
+  it('use drawn art over a made piece, and make each piece once', () => {
+    const sources = drawnMasks();
+    sources['ground/test.2.svg'] = svg(polygon('24,0 48,0 48,24', palette.sand));
+    const library = SpriteLibrary.fromSources(sources);
+    const pieces = cornerPieces(library, 'ground.test');
+    expect(pieces[2]).toEqual([library.get('ground.test.2')]);
+    // Mask 4 turns the nearest drawn piece, mask 2, once.
+    expect(pieces[4]![0]!.frames[0]!.polygons[0]!.rgb).toBe(hexToRgb(palette.sand));
+    // Deriving never replaces drawn art, and asking again gives the same sprites.
+    expect(library.derive('ground.test.2', [])).toBe(library.get('ground.test.2'));
+    expect(cornerPieces(library, 'ground.test')).toEqual(pieces);
+    expect(cornerPieces(library, 'ground.test')[4]![0]).toBe(pieces[4]![0]);
   });
 });
 

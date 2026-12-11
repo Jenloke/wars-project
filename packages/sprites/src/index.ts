@@ -8,7 +8,18 @@ export {
   teamRamp,
   type TeamRamp,
 } from './palette';
-export { SpriteLibrary, spriteIdOf, type Sprite } from './library';
+export { SpriteLibrary, spriteIdOf, variantId, type Sprite } from './library';
+export {
+  CORNER_NE,
+  CORNER_NW,
+  CORNER_SE,
+  CORNER_SW,
+  cornerPieces,
+  MASK_COUNT,
+  rotateFrame,
+  rotateMask,
+  unionFrames,
+} from './pieces';
 export { rasterize, type RasterOptions } from './raster';
 export { sprites } from './sources';
 export { GRID, hexToRgb, parseSpriteSvg, type Polygon, type SpriteFrame } from './svg';

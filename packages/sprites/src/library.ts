@@ -22,13 +22,26 @@ export function spriteIdOf(path: string): { readonly id: string; readonly frame:
     : { id: frameMatch[1]!, frame: Number(frameMatch[2]) };
 }
 
+/** `x.v2` is variant 2 of sprite `x`; `x` itself is variant 0. */
+const VARIANT = /^(.*)\.v(\d+)$/;
+
+/** The ID of variant `variant` of sprite `id`. */
+export function variantId(id: string, variant: number): string {
+  return variant === 0 ? id : `${id}.v${variant}`;
+}
+
 /**
  * Sprites by ID. The renderer only ever asks for IDs (`unit.tank`, `terrain.forest`,
  * `building.city`, `ui.cursor`), so art can be added or replaced, at build time
  * from SVG files or at runtime with `add`, without touching drawing code.
+ *
+ * A sprite can come in variants, other pictures of the same thing for variety:
+ * `x.v1`, `x.v2` and so on, numbered without gaps (see `variants`).
  */
 export class SpriteLibrary {
   private readonly sprites = new Map<string, Sprite>();
+  /** IDs of sprites made by `derive` rather than drawn. */
+  private readonly derived = new Set<string>();
 
   /** Builds a library from SVG sources keyed by path below the sprite root. */
   static fromSources(sources: Readonly<Record<string, string>>): SpriteLibrary {
@@ -43,12 +56,46 @@ export class SpriteLibrary {
     const team = frames.some((frame) => frame.polygons.some((polygon) => polygon.team >= 0));
     const sprite: Sprite = { id, frames, team };
     this.sprites.set(id, sprite);
+    this.derived.delete(id);
     return sprite;
   }
 
   /**
+   * Adds a sprite made from others, such as a piece turned to face another way,
+   * unless there is already a sprite with that ID: drawn art always wins, and a
+   * sprite already derived is kept, so it is made once and drawing code can
+   * cache it like any other. Returns the sprite now under `id`.
+   */
+  derive(id: string, frames: readonly SpriteFrame[]): Sprite {
+    const existing = this.sprites.get(id);
+    if (existing !== undefined) return existing;
+    const sprite = this.add(id, frames);
+    this.derived.add(id);
+    return sprite;
+  }
+
+  /** True if `id` was made by `derive` rather than drawn. */
+  isDerived(id: string): boolean {
+    return this.derived.has(id);
+  }
+
+  /**
+   * Sprite `id` and its variants `id.v1`, `id.v2` and so on, in order; empty if
+   * there is no sprite `id`.
+   */
+  variants(id: string): Sprite[] {
+    const found: Sprite[] = [];
+    for (let variant = 0; ; variant++) {
+      const sprite = this.sprites.get(variantId(id, variant));
+      if (sprite === undefined) return found;
+      found.push(sprite);
+    }
+  }
+
+  /**
    * Parses and adds SVG sources keyed by path (see `spriteIdOf`). Frames must be
-   * numbered from f0 without gaps.
+   * numbered from f0 without gaps, and variants from v1 without gaps, after the
+   * sprite itself.
    */
   addSources(sources: Readonly<Record<string, string>>): void {
     const byId = new Map<string, Map<number, SpriteFrame>>();
@@ -69,6 +116,16 @@ export class SpriteLibrary {
         ordered.push(frame);
       }
       this.add(id, ordered);
+    }
+    for (const id of byId.keys()) {
+      const match = VARIANT.exec(id);
+      if (match === null) continue;
+      const base = match[1]!;
+      for (let variant = Number(match[2]) - 1; variant >= 0; variant--) {
+        if (!this.sprites.has(variantId(base, variant))) {
+          throw new Error(`${id}: variants must be numbered from v1 without gaps, after ${base}`);
+        }
+      }
     }
   }
 
