@@ -234,6 +234,9 @@ describe('ruleset', () => {
       fallback: 'terrain.unknown',
       ground: 'grass',
     });
+    // Woods and ranges run together under one canopy or one ridge of rock.
+    expect(terrainVisual('forest', false).cover).toBe('canopy');
+    expect(terrainVisual('mountain', false).cover).toBe('rock');
     expect(terrainVisual('city', true)).toMatchObject({ sprite: 'building.city', ground: 'grass' });
     // Open ground is drawn by its surface alone.
     expect(terrainVisual('sea', false)).toMatchObject({ ground: 'water', object: false });
