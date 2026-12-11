@@ -3,6 +3,9 @@ import { useId, useMemo, type ReactNode } from 'react';
 import type { MapScene, Placed } from './mapScene';
 import { SpriteShapes } from './SpriteSvg';
 
+/** How far, in grid units, each terrain piece is drawn past its edges. */
+const BLEED = 0.3;
+
 interface SymbolDef {
   readonly id: string;
   readonly sprite: Sprite;
@@ -41,16 +44,22 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
       return `#${symbol.id}`;
     };
     const at = (placed: Placed) => `translate(${placed.x * GRID} ${placed.y * GRID})`;
-    const place = (placed: Placed, i: number) => (
-      <use
-        key={i}
-        href={symbolFor(placed.sprite, 0, placed.owner)}
-        x={placed.x * GRID}
-        y={placed.y * GRID}
-        width={GRID}
-        height={placed.sprite.frames[0]!.height}
-      />
-    );
+    // Terrain pieces are drawn a hair larger than their place, so neighbours
+    // overlap and no hairline of the page shows between them where both are
+    // smoothed at their shared edge.
+    const place = (placed: Placed, i: number) => {
+      const height = placed.sprite.frames[0]!.height;
+      return (
+        <use
+          key={i}
+          href={symbolFor(placed.sprite, 0, placed.owner)}
+          x={placed.x * GRID - BLEED}
+          y={placed.y * GRID - (BLEED * height) / GRID}
+          width={GRID + 2 * BLEED}
+          height={height + (2 * BLEED * height) / GRID}
+        />
+      );
+    };
 
     const unitUses = scene.units.map((placed, i) => {
       const frames: ReactNode[] = [];
