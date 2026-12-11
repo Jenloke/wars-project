@@ -1,7 +1,8 @@
 # Architecture
 
 Status: **Phases 1 to 4 approved; phase 5 awaits approval.**
-Sections below describe the code as built.
+Sections below describe the code as built. Phase 6 (map art and animation) is planned in
+[PHASE-6.md](PHASE-6.md) and not built yet.
 Commit conventions are in [COMMITS.md](COMMITS.md); test coverage is specified in
 [TESTING.md](TESTING.md).
 
