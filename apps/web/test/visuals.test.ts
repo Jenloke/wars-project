@@ -187,6 +187,35 @@ describe('surfaces for the shipped content', () => {
     }
   });
 
+  it('stands objects on the ground, with no ground of their own under them', () => {
+    ruleset.terrain.forEach((terrain, i) => {
+      const visual = visuals[i]!;
+      if (visual.object === false) return;
+      const ids =
+        visual.autotile === undefined
+          ? [visual.sprite]
+          : Array.from(
+              { length: 16 },
+              (_unused, mask) => visual.autotile!.variants?.[mask] ?? `${visual.sprite}.${mask}`,
+            );
+      for (const piece of ids.flatMap((id) => sprites.variants(id))) {
+        const pixels = rasterize(piece.frames[0]!, GRID);
+        const bottom = pixels.length / 4 / GRID - 1;
+        const corners = [
+          [0, 0],
+          [GRID - 1, 0],
+          [0, bottom],
+          [GRID - 1, bottom],
+        ].map(([x, y]) => pixels[(y! * GRID + x!) * 4 + 3]);
+        expect(corners, `${terrain.id}: ${piece.id}`).toContain(0);
+      }
+    });
+    // The placeholder for terrain with no art and no ground stays a whole tile.
+    expect(sideAlpha(sprites.get(FALLBACK_SPRITES.terrain), 'north').every((a) => a === 255)).toBe(
+      true,
+    );
+  });
+
   it('lines up autotiled pieces: each connected side is painted over the same span', () => {
     const bits: readonly (readonly [number, Side])[] = [
       [MASK_NORTH, 'north'],

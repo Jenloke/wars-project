@@ -44,10 +44,14 @@ describe('mapScene', () => {
     const scene = mapScene(ruleset, testArt(), fresh, []);
     const rows = scene.objects.map((placed) => Math.ceil(placed.y));
     expect(rows).toEqual([...rows].sort((a, b) => a - b));
+    // Every peak is half a tile taller than its tile, so it reaches half into the row above.
     const mountain = ruleset.terrainIndex.get('mountain')!;
-    const tile = fresh.terrain.indexOf(mountain);
-    const peak = scene.objects.find((placed) => placed.sprite.id === 'terrain.mountain')!;
-    expect([peak.x, peak.y]).toEqual([tile % fresh.width, Math.floor(tile / fresh.width) - 0.5]);
+    const tiles = fresh.terrain.flatMap((terrain, tile) =>
+      terrain === mountain ? [[tile % fresh.width, Math.floor(tile / fresh.width) - 0.5]] : [],
+    );
+    const peaks = scene.objects.filter((placed) => placed.sprite.id.startsWith('terrain.mountain'));
+    expect(peaks.map((placed) => [placed.x, placed.y])).toEqual(tiles);
+    expect(tiles.length).toBeGreaterThan(0);
   });
 
   it('draws buildings in their owner’s colours', () => {
