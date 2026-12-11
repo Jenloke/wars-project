@@ -24,8 +24,10 @@ export interface Placed {
   readonly owner: number;
   /** Mirrored: units of odd seats face left, as on the board. */
   readonly flip: boolean;
-  /** Height above the tile in grid units (48 to a tile); lifted units cast a shadow. */
+  /** Height above the tile in grid units (48 to a tile). */
   readonly lift: number;
+  /** Drawn on the ground under a unit, at this opacity; none for terrain and ships. */
+  readonly shadow?: { readonly sprite: Sprite; readonly alpha: number } | undefined;
 }
 
 /** A map laid out as sprites, ready to draw as one picture. */
@@ -38,8 +40,6 @@ export interface MapScene {
   readonly objects: readonly Placed[];
   /** Units, from the top row down, so lower ones overlap the ones above. */
   readonly units: readonly Placed[];
-  /** Drawn under lifted units, if there is art for it. */
-  readonly shadow: Sprite | undefined;
 }
 
 /** A unit to show in a scene: its type, side and tile. */
@@ -121,6 +121,7 @@ export function mapScene(
     const visual = unitVisual(type.id, ruleset.moveTypes[type.moveType]!);
     const sprite = library.resolve([visual.sprite, visual.fallback]);
     if (sprite === undefined) continue;
+    const shadow = visual.shadow && library.find(visual.shadow.sprite);
     placed.push({
       sprite,
       x: unit.pos % width,
@@ -128,7 +129,8 @@ export function mapScene(
       owner: unit.owner,
       flip: unit.owner % 2 === 1,
       lift: visual.lift,
+      shadow: shadow && { sprite: shadow, alpha: visual.shadow!.alpha },
     });
   }
-  return { width, height, surfaces, objects, units: placed, shadow: library.find('ui.shadow') };
+  return { width, height, surfaces, objects, units: placed };
 }

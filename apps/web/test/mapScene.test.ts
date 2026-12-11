@@ -62,7 +62,7 @@ describe('mapScene', () => {
     expect(scene.objects.every((placed) => !placed.flip && placed.lift === 0)).toBe(true);
   });
 
-  it('faces odd seats left, lifts aircraft over a shadow, and draws the top row first', () => {
+  it('faces odd seats left, lifts aircraft, shadows them, and draws the top row first', () => {
     const scene = mapScene(ruleset, sprites, fresh, [
       unitOf('tank', 1, 40),
       unitOf('fighter', 0, 25),
@@ -73,7 +73,13 @@ describe('mapScene', () => {
     ]);
     expect(scene.units[0]!.lift).toBeGreaterThan(0);
     expect(scene.units[1]!.lift).toBe(0);
-    expect(scene.shadow?.id).toBe('ui.shadow');
+    // Aircraft cast their shadow below them, ground units stand on theirs, ships have none.
+    expect(scene.units.map((placed) => placed.shadow?.sprite.id)).toEqual([
+      'ui.shadow',
+      'ui.groundShadow',
+    ]);
+    const ship = mapScene(ruleset, sprites, fresh, [unitOf('cruiser', 0, 0)]).units[0]!;
+    expect(ship.shadow).toBeUndefined();
   });
 
   it('shows a unit without art as the placeholder, and skips what cannot be placed', () => {

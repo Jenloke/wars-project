@@ -79,12 +79,12 @@ export function MapSvg({ scene, ramps, className }: MapSvgProps) {
       }
       return (
         <g key={i} transform={at(placed)}>
-          {placed.lift > 0 && scene.shadow !== undefined && (
+          {placed.shadow !== undefined && (
             <use
-              className="map-shadow"
-              href={symbolFor(scene.shadow, 0, -1)}
+              href={symbolFor(placed.shadow.sprite, 0, -1)}
               width={GRID}
               height={GRID}
+              opacity={placed.shadow.alpha}
             />
           )}
           {frames}
