@@ -14,8 +14,8 @@ export interface DevOverlay {
   dispose(): void;
 }
 
-function fixed(value: number, width: number): string {
-  return value.toFixed(1).padStart(width);
+function fixed(value: number, width: number, digits = 1): string {
+  return value.toFixed(digits).padStart(width);
 }
 
 /**
@@ -54,7 +54,7 @@ export function startDevOverlay(renderer: Renderer): DevOverlay {
     panel.textContent = [
       `draw  ${fixed(frames.drawAverage, 5)} ms avg ${fixed(frames.drawWorst, 6)} worst`,
       `gap   ${fixed(frames.gapWorst, 5)} ms worst ${String(frames.frames).padStart(4)} fps`,
-      `cache ${String(cache.canvases).padStart(5)} canvases ${fixed(cache.bytes / MEGABYTE, 5)} MB`,
+      `cache ${String(cache.canvases).padStart(5)} canvases ${fixed(cache.bytes / MEGABYTE, 5, 2)} MB`,
       `layer ${String(frames.layerRedraws).padStart(5)} /s  ${fixed(frames.layerWorst, 6)} ms worst`,
       `scroll${String(frames.scrolls).padStart(5)} /s  ${fixed(frames.scrollWorst, 6)} ms worst`,
     ].join('\n');
