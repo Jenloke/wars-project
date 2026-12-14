@@ -15,17 +15,23 @@ import { armiesOf } from '../session/armies';
 import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
+import { uncoveredStrips } from './layerScroll';
 import type { Playback } from './playback';
-import { SpriteCache } from './spriteCache';
-import { compileTerrainLooks, drawTerrain, planTerrain, type TerrainPlan } from './terrainLayer';
+import { SpriteCache, type CacheStats } from './spriteCache';
+import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
+import {
+  compileTerrainLooks,
+  drawTerrain,
+  planTerrain,
+  type TerrainPlan,
+  type TileBounds,
+} from './terrainLayer';
 
 /** Drawn around the map, in each interface theme. */
 const BACKGROUNDS: Readonly<Record<Theme, string>> = { dark: '#1b2a3a', light: '#cdd6e1' };
 const IDLE_FRAME_MS = 500;
 const RANGE_ALPHA = 0.5;
 const TARGET_ALPHA = 0.6;
-/** Opacity of the shadow under lifted (flying) units. */
-const SHADOW_ALPHA = 0.3;
 /** Opacity of a dived unit, seen through the water. */
 const DIVED_ALPHA = 0.55;
 /** A unit is flagged as low once fuel or ammo drops to this fraction of its maximum. */
@@ -40,8 +46,22 @@ export interface Scene {
   readonly time: number;
 }
 
+/** Counters for the developer overlay. */
+export interface RendererStats {
+  readonly cache: CacheStats;
+  /** Times the whole terrain layer has been redrawn since the renderer was made. */
+  readonly layerRedraws: number;
+  /** How long the last whole redraw took, in milliseconds. */
+  readonly layerMs: number;
+  /** Times the terrain layer has been scrolled, drawing only what came into view. */
+  readonly layerScrolls: number;
+  /** How long the last scroll took, in milliseconds. */
+  readonly scrollMs: number;
+}
+
 export interface Renderer {
   render(scene: Scene): void;
+  stats(): RendererStats;
 }
 
 /** Which idle frame to show at `time`. The canvas only needs a redraw when this flips. */
@@ -56,19 +76,13 @@ function directionBit(from: TileIndex, to: TileIndex, width: number): number {
   return MASK_WEST;
 }
 
-/** How a unit type is drawn, with its sprite resolved. */
+/** How a unit type is drawn, with its sprites resolved. */
 interface UnitLook {
   readonly sprite: Sprite;
   /** Height above the tile, in grid units. */
   readonly lift: number;
-}
-
-/** Tiles of the map inside the view. */
-interface Bounds {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
+  /** Drawn on the ground under the unit, however high it is lifted. */
+  readonly shadow: { readonly sprite: Sprite; readonly alpha: number } | undefined;
 }
 
 export function createRenderer(
@@ -84,9 +98,15 @@ export function createRenderer(
   // Content IDs are resolved to sprites once, not per frame. Missing art falls
   // back to placeholders, so new units and buildings draw before they have any.
   const terrainLooks = compileTerrainLooks(ruleset, library);
+  const surfaceLooks = compileSurfaces(ruleset, library);
   const unitLooks: UnitLook[] = ruleset.units.map((unit) => {
     const visual = unitVisual(unit.id, ruleset.moveTypes[unit.moveType]!);
-    return { sprite: library.resolve([visual.sprite, visual.fallback])!, lift: visual.lift };
+    const shadow = visual.shadow && library.find(visual.shadow.sprite);
+    return {
+      sprite: library.resolve([visual.sprite, visual.fallback])!,
+      lift: visual.lift,
+      shadow: shadow && { sprite: shadow, alpha: visual.shadow!.alpha },
+    };
   });
   const sprite = {
     cursor: library.get('ui.cursor'),
@@ -97,7 +117,6 @@ export function createRenderer(
     fuel: library.get('ui.iconFuel'),
     ammo: library.get('ui.iconAmmo'),
     puff: library.get('fx.puff'),
-    shadow: library.find('ui.shadow'),
     submerged: library.find('ui.submerged'),
   };
   const hpDigits: (Sprite | undefined)[] = [];
@@ -116,9 +135,18 @@ export function createRenderer(
   const layerCtx = layer.getContext('2d', { alpha: false });
   if (layerCtx === null) throw new Error('Canvas 2D is not available');
   let plan: TerrainPlan | null = null;
+  let surfacePlan: SurfacePlan | null = null;
   let planTerrainOf: readonly number[] | null = null;
   let planOwnerOf: readonly number[] | null = null;
+  /** What the layer was last drawn for, apart from where the camera was. */
   let layerKey = '';
+  /** Where the map's top-left corner was when the layer was last drawn. */
+  let layerOriginX = 0;
+  let layerOriginY = 0;
+  let layerRedraws = 0;
+  let layerMs = 0;
+  let layerScrolls = 0;
+  let scrollMs = 0;
   let background = BACKGROUNDS.dark;
 
   // Per-frame drawing context, set at the top of `render`.
@@ -151,9 +179,10 @@ export function createRenderer(
     const acted = unit.moved && unit.owner === state.activePlayer;
     const lift = Math.round((look.lift * tile) / GRID);
 
-    if (lift > 0 && sprite.shadow !== undefined) {
-      ctx.globalAlpha = SHADOW_ALPHA;
-      draw(cache.get(sprite.shadow, 0, -1), px, py);
+    // The shadow stays on the ground: ground units stand on it, aircraft fly over it.
+    if (look.shadow !== undefined) {
+      ctx.globalAlpha = look.shadow.alpha;
+      draw(cache.get(look.shadow.sprite, 0, -1), px, py);
     }
     ctx.globalAlpha = unit.dived ? DIVED_ALPHA : 1;
     // Sprites are authored facing right; odd player slots face left. Units that
@@ -273,25 +302,87 @@ export function createRenderer(
   }
 
   /** Redraws the terrain layer if anything it depends on has changed. */
-  function updateLayer(state: GameState, bounds: Bounds): void {
+  function updateLayer(state: GameState, bounds: TileBounds): void {
+    // Structural sharing in the engine means an unchanged array is the same
+    // reference, so these are cheap checks. Surfaces only depend on terrain; a
+    // change of owner only re-plans the objects (buildings in new colours).
+    if (surfacePlan === null || planTerrainOf !== state.terrain) {
+      surfacePlan = planSurfaces(state, surfaceLooks);
+    }
     if (plan === null || planTerrainOf !== state.terrain || planOwnerOf !== state.owner) {
-      // Structural sharing in the engine means an unchanged array is the same
-      // reference, so this is a cheap check.
       plan = planTerrain(state, terrainLooks);
       planTerrainOf = state.terrain;
       planOwnerOf = state.owner;
       layerKey = '';
     }
-    const key = `${tile} ${originX} ${originY} ${canvas.width} ${canvas.height} ${background}`;
-    if (key === layerKey) return;
+    const key = `${tile} ${canvas.width} ${canvas.height} ${background}`;
+    if (key === layerKey && scrollLayer(state)) return;
     layerKey = key;
     if (layer.width !== canvas.width || layer.height !== canvas.height) {
       layer.width = canvas.width;
       layer.height = canvas.height;
     }
+    const started = performance.now();
     layerCtx!.fillStyle = background;
     layerCtx!.fillRect(0, 0, layer.width, layer.height);
-    drawTerrain(layerCtx!, plan, cache, bounds, originX, originY);
+    drawTerrain(layerCtx!, plan, surfaceLooks, surfacePlan, cache, bounds, originX, originY);
+    layerOriginX = originX;
+    layerOriginY = originY;
+    layerRedraws++;
+    layerMs = performance.now() - started;
+  }
+
+  /**
+   * When only the camera has moved, moves the layer's picture by as much and
+   * draws just the strips that came into view, each clipped to its strip.
+   * Returns false if it moved too far for any of the picture to be kept.
+   */
+  function scrollLayer(state: GameState): boolean {
+    const dx = originX - layerOriginX;
+    const dy = originY - layerOriginY;
+    const strips = uncoveredStrips(dx, dy, layer.width, layer.height);
+    if (strips === null) return false;
+    if (strips.length === 0) return true;
+    const started = performance.now();
+    const ctx = layerCtx!;
+    ctx.drawImage(layer, dx, dy);
+    for (const strip of strips) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(strip.x, strip.y, strip.width, strip.height);
+      ctx.clip();
+      ctx.fillStyle = background;
+      ctx.fillRect(strip.x, strip.y, strip.width, strip.height);
+      // The tiles under the strip; objects from rows below it are added by drawTerrain.
+      const x0 = Math.max(0, Math.floor((strip.x - originX) / tile));
+      const y0 = Math.max(0, Math.floor((strip.y - originY) / tile));
+      const x1 = Math.min(
+        state.width - 1,
+        Math.floor((strip.x + strip.width - 1 - originX) / tile),
+      );
+      const y1 = Math.min(
+        state.height - 1,
+        Math.floor((strip.y + strip.height - 1 - originY) / tile),
+      );
+      if (x0 <= x1 && y0 <= y1) {
+        drawTerrain(
+          ctx,
+          plan!,
+          surfaceLooks,
+          surfacePlan!,
+          cache,
+          { x0, y0, x1, y1 },
+          originX,
+          originY,
+        );
+      }
+      ctx.restore();
+    }
+    layerOriginX = originX;
+    layerOriginY = originY;
+    layerScrolls++;
+    scrollMs = performance.now() - started;
+    return true;
   }
 
   function render(scene: Scene): void {
@@ -368,5 +459,8 @@ export function createRenderer(
     else if (ui.cursor !== NO_TILE) drawAtTile(sprite.cursor, ui.cursor, width);
   }
 
-  return { render };
+  return {
+    render,
+    stats: () => ({ cache: cache.stats(), layerRedraws, layerMs, layerScrolls, scrollMs }),
+  };
 }

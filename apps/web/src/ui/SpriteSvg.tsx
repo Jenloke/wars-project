@@ -139,6 +139,54 @@ export function SpriteSvg({
   );
 }
 
+interface SpriteStackProps {
+  /** Sprites drawn one over another, bottom first; for each, IDs to try in order. */
+  readonly layers: readonly (readonly string[])[];
+  /** Team colours for team-coloured surfaces. Neutral if omitted. */
+  readonly ramp?: TeamRamp | undefined;
+  /** CSS size. Defaults to 1em, so it scales with the text around it. */
+  readonly size?: number | string | undefined;
+  /** Accessible name. Omit when the art is beside text that says the same. */
+  readonly label?: string | undefined;
+  readonly className?: string | undefined;
+}
+
+/**
+ * Sprites drawn one over another in one square, such as a terrain's ground and
+ * the object on it. Each stands on the bottom of the square, so a tall one
+ * reaches above it; then the whole stack is scaled to fit. Layers with no art
+ * are left out, and nothing is drawn if none has any.
+ */
+export function SpriteStack({ layers, ramp, size = '1em', label, className }: SpriteStackProps) {
+  const arts = layers
+    .map((ids) => sprites.resolve(ids))
+    .filter((art): art is Sprite => art !== undefined);
+  if (arts.length === 0) return null;
+  const tallest = Math.max(...arts.map((art) => art.frames[0]!.height));
+  return (
+    <svg
+      className={className === undefined ? 'sprite' : `sprite ${className}`}
+      viewBox={`0 ${GRID - tallest} ${GRID} ${tallest}`}
+      preserveAspectRatio="xMidYMax meet"
+      width={size}
+      height={size}
+      role={label === undefined ? undefined : 'img'}
+      aria-label={label}
+      aria-hidden={label === undefined ? true : undefined}
+      focusable="false"
+    >
+      {arts.map((art, i) => {
+        const rise = art.frames[0]!.height - GRID;
+        return (
+          <g key={i} transform={rise === 0 ? undefined : `translate(0 ${-rise})`}>
+            <SpriteShapes sprite={art} ramp={ramp} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 interface IconProps extends Omit<SpriteSvgProps, 'sprite'> {
   readonly name: IconName;
 }

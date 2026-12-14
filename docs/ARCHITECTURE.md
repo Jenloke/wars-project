@@ -1,8 +1,8 @@
 # Architecture
 
-Status: **Phases 1 to 4 approved; phase 5 awaits approval.**
-Sections below describe the code as built. Phase 6 (map art and animation) is planned in
-[PHASE-6.md](PHASE-6.md) and not built yet.
+Status: **Phases 1 to 5 approved; phase 6.1 (map rendering) awaits approval.**
+Sections below describe the code as built. Phase 6.2 (movement and capture animation) is
+planned in [PHASE-6.md](PHASE-6.md) and not built yet.
 Commit conventions are in [COMMITS.md](COMMITS.md); test coverage is specified in
 [TESTING.md](TESTING.md).
 
@@ -11,13 +11,15 @@ Checks: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`.
 
 ## 0. Deviations from SPEC.md
 
-| Spec item                                      | Change                                                    | Reason                                                                                                                                                    |
-| ---------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First map "Spann Island", transcribed exactly  | Replaced by an original map, **Twin Fords** (section 5.3) | Spann Island is a level from the commercial game. The ASCII format, converter, legend, and property-check test are all kept; only the layout is original. |
-| "the damage table"                             | Original base-damage numbers, tuned for this game         | The formula shape is a genre mechanic; the commercial game's exact matrix is not copied.                                                                  |
-| Four workspace packages                        | A fifth, `packages/ai`, holds the computer opponent       | The AI then reaches the game only through the engine's public API, like any other player, and network play can reuse it outside the web app.              |
-| SVGs rasterised into an atlas PNG at 1x and 2x | SVGs rasterised at runtime, at the exact tile size        | Asked for in phase 4: art is sharp at any zoom and display scale, a new sprite is just a new file, and team colours are applied when drawing (section 8). |
-| Subs with dive                                 | A dived unit stays visible to its opponent                | Hiding it needs per-player visibility, which arrives with fog of war (deferred by the spec). `Unit.dived` is in state for that phase to use.              |
+| Spec item                                      | Change                                                    | Reason                                                                                                                                                      |
+| ---------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First map "Spann Island", transcribed exactly  | Replaced by an original map, **Twin Fords** (section 5.3) | Spann Island is a level from the commercial game. The ASCII format, converter, legend, and property-check test are all kept; only the layout is original.   |
+| "the damage table"                             | Original base-damage numbers, tuned for this game         | The formula shape is a genre mechanic; the commercial game's exact matrix is not copied.                                                                    |
+| Four workspace packages                        | A fifth, `packages/ai`, holds the computer opponent       | The AI then reaches the game only through the engine's public API, like any other player, and network play can reuse it outside the web app.                |
+| SVGs rasterised into an atlas PNG at 1x and 2x | SVGs rasterised at runtime, at the exact tile size        | Asked for in phase 4: art is sharp at any zoom and display scale, a new sprite is just a new file, and team colours are applied when drawing (section 8).   |
+| Subs with dive                                 | A dived unit stays visible to its opponent                | Hiding it needs per-player visibility, which arrives with fog of war (deferred by the spec). `Unit.dived` is in state for that phase to use.                |
+| Coastlines pick a variant from four neighbours | Grounds meet on a corner grid, with four-corner masks     | Phase 6.1: four-neighbour masks cannot draw inner corners, rounded outer corners or land meeting at one corner. Roads and bridges still use them.           |
+| Pixel-snap all drawing                         | Placement is pixel-snapped; sprite edges are anti-aliased | Phase 6.1: hard edges turned slopes and curves into staircases. Sprites still land on whole pixels, and pieces fill their cells, so tiles meet with no gap. |
 
 Everything else in the spec stands. Unit names are generic military roles; faction
 names, commander names, art, and audio are original.
@@ -78,16 +80,17 @@ packages/
       index.ts               # public API: ruleset, map registry, readSave
     test/
   sprites/
-    src/svg/{terrain,building,unit,portrait,icon,title,ui,fx}/*.svg
+    src/svg/{ground,cover,terrain,building,unit,portrait,icon,title,ui,fx}/*.svg
     src/palette.ts           # shared palette + team placeholders -> faction ramps
     src/svg.ts               # parse one SVG frame into polygons, enforcing the art rules
-    src/raster.ts            # scanline polygon fill at any size, with recolour and shade
-    src/library.ts           # SpriteLibrary: sprite ID -> frames, with fallbacks
+    src/raster.ts            # scanline polygon fill at any size: hard or smooth edges, recolour, shade
+    src/library.ts           # SpriteLibrary: sprite ID -> frames, variants, fallbacks, derived pieces
+    src/pieces.ts            # corner-grid pieces: missing masks made by turning and combining
     src/sources.ts           # every SVG bundled as text, parsed at startup
 apps/
   web/
     src/
-      render/                # camera, sprite cache, terrain layer, autotile, units, overlays, tweens
+      render/                # camera, sprite cache, surface plan, terrain layer, units, overlays, tweens
       input/                 # pointer + keyboard -> UI intents
       store/                 # zustand: UI state only
       session/               # GameSession: game record + action loop; controllers; armies; playstyles
@@ -831,69 +834,132 @@ Sprites are vector art all the way to the screen: there is no build step and no 
 1. **Author**: one SVG per sprite frame in `packages/sprites/src/svg`, 48x48 viewBox,
    `<polygon>` elements only, fills drawn only from `palette.ts` or the four team
    placeholders. The file's path is its ID: `unit/tank.f1.svg` is frame 1 of `unit.tank`,
-   folders become ID segments, and frames are numbered from `f0` without gaps.
+   folders become ID segments, and frames are numbered from `f0` without gaps. A sprite
+   can have variants, other pictures of the same thing: `terrain/forest.v1.svg` is
+   variant 1 of `terrain.forest`, numbered from `v1` without gaps. An object on the map
+   may be taller than its tile: 48 wide and up to 96 tall, in steps of 12.
 2. **Load**: `sources.ts` bundles every SVG as text (`import.meta.glob`), and
    `SpriteLibrary` parses each into polygons at startup, rejecting any other element,
-   stroke, gradient, opacity or off-palette colour with the file name. The sprite tests
-   load every shipped SVG, so bad art fails CI. Sprites can also be added at runtime
-   (`library.add`).
-3. **Rasterise**: `rasterize(frame, size, { ramp, shade })` scanline-fills the polygons
-   into an RGBA buffer of any size. A pixel takes a polygon's colour when its centre is
-   inside it (as SVG `crispEdges`), so edges stay hard at every size. Team placeholders
-   are swapped for the owner's ramp as the pixels are written, and `shade` darkens units
-   that have acted. Four faction ramps and a neutral one live in `palette.ts`.
+   stroke, gradient, opacity or off-palette colour, a variant with a gap before it, or
+   frames of different heights, with the file name. The sprite tests load every shipped
+   SVG, so bad art fails CI; they also keep units, icons and surface pieces one tile
+   tall. Sprites can also be added at runtime (`library.add`).
+3. **Rasterise**: `rasterize(frame, size, { ramp, shade, smooth })` scanline-fills the
+   polygons into an RGBA buffer `size` pixels wide, and as tall as the sprite scales to.
+   With `smooth`, which the map uses, each pixel takes 4 x 4 samples: each sample takes
+   the last polygon covering it, so polygons that meet inside a sprite leave no seam, and
+   a pixel's alpha is the share of its samples covered. Without it, a pixel takes a
+   polygon's colour when its centre is inside it (as SVG `crispEdges`). Team
+   placeholders are swapped for the owner's ramp as the pixels are written, and `shade`
+   darkens units that have acted. Four faction ramps and a neutral one live in
+   `palette.ts`.
 4. **Cache**: the renderer's `SpriteCache` keeps one canvas per sprite, frame, colour
    variant and shade at the current tile size, made on first use and dropped when the
    size changes. Zooming or moving the window to another display re-rasterises from the
-   vectors instead of scaling pixels.
+   vectors instead of scaling pixels. Sprites are placed on whole pixels.
 5. **IDs and fallbacks**: the renderer only knows IDs, resolved once per ruleset through
    the content visuals (`visuals.ts`). By convention unit `x` is `unit.x`, terrain `x` is
    `terrain.x` and a property `x` is `building.x` in its owner's colours; entries in
-   `unitVisuals` and `terrainVisuals` override only what differs (autotiling, overlays,
-   another sprite, flying height). Content with no art yet is drawn with placeholders
-   (`unit.unknown`, `building.unknown`, `terrain.unknown`), so new content is playable
-   before it has art. Units are authored facing right and mirrored for odd player slots.
-6. **Autotiling**: terrain may declare
-   `autotile: { connectsTo: string[], variants?: Record<mask, spriteId> }`. The renderer
-   computes a 4-bit N/E/S/W mask per tile and looks the variant up. Road and bridge
-   connect to properties, and coast edges are an overlay on sea and reef tiles against
-   land, shoals, ports and airports.
-7. **Air and water**: units with a `lift` (aircraft, by move type) are drawn that many
-   grid units up with `ui.shadow` faintly below; a dived unit is drawn see-through with
-   the animated `ui.submerged` water over its hull.
-8. **Portraits**: commander `x` is drawn as `portrait.x`, a bust on a backdrop with its
+   `unitVisuals` and `terrainVisuals` override only what differs (ground, cover,
+   autotiling, another sprite, flying height, shadow). Content with no art yet is drawn
+   with placeholders (`unit.unknown`, `building.unknown`, `terrain.unknown`), so new
+   content is playable before it has art. Units are authored facing right and mirrored
+   for odd player slots.
+6. **Surfaces**: the map is drawn from continuous surfaces listed in `surfaceLayers`
+   (water, sand, grass, then the rock and canopy covers), each terrain naming the
+   `ground` it lies on and any `cover` over it. A layer counts every tile of its terrain,
+   and of terrain laid over it: grass is laid over sand, so every coast gets a beach.
+   Surfaces are drawn on the _corner grid_, offset from the tiles by half a tile, so each
+   cell has the centres of four tiles at its corners. A cell's piece, `<layer>.<mask>`
+   (`ground.grass.7`), is picked by which of those four tiles lie in the layer (NW 1, NE
+   2, SE 4, SW 8). That draws inner corners, outer corners and land meeting at a corner,
+   which four-neighbour masks cannot. Only masks 1, 3, 7 and 15 must be drawn:
+   `cornerPieces` makes the rest by quarter turns, and masks 5 and 10 by laying their two
+   corners together (drawn art always wins). Pieces follow a seam contract, tested: on
+   each cell side an edge crosses at the layer's `reach` from the inside corner, so pieces
+   always join. The lowest layer lies under every cell, so no cell is ever empty, and
+   only its whole piece shows. Terrain with no ground is drawn as before surfaces
+   existed: one opaque sprite over its tile.
+7. **Objects and autotiling**: a terrain's sprite stands on its ground as an object,
+   transparent round it: a road, a bridge, a building on a footprint, pines, a peak. Its
+   variants are picked by a fixed hash of the tile, as surface variants are by cell, so
+   the map looks the same on every load and every screen. Objects are drawn top row
+   first, standing on the bottom of their tile, so a tall one (a mountain peak) reaches
+   up over the row above. Terrain may declare
+   `autotile: { connectsTo: string[], variants?: Record<mask, spriteId> }`: the renderer
+   computes a 4-bit N/E/S/W mask per tile and looks the piece up. Roads and bridges
+   connect to properties, and each arm crosses its tile edge over the same span.
+8. **Shadows, air and water**: each unit type's shadow comes from its visual data, by
+   move type: ground units stand on `ui.groundShadow`, aircraft are drawn `lift` grid
+   units up with `ui.shadow` below them, ships have none. A dived unit is drawn
+   see-through with the animated `ui.submerged` water over its hull.
+9. **Portraits**: commander `x` is drawn as `portrait.x`, a bust on a backdrop with its
    uniform, headgear and backdrop in team placeholders, so it takes its army's colours.
    The menus rasterise it into a canvas at the display's real resolution. A commander
    without a portrait is drawn as `portrait.unknown`, a silhouette. Faces use the skin and
    hair tones in the palette.
-9. **Team colours**: the renderer's sprite cache takes one ramp per seat from the game's
-   armies (section 9), so units and buildings are drawn in their commander's colours.
-10. **Interface art**: the HUD, menus and dialogs draw sprites in the page with
+10. **Team colours**: the renderer's sprite cache takes one ramp per seat from the game's
+    armies (section 9), so units and buildings are drawn in their commander's colours.
+11. **Interface art**: the HUD, menus and dialogs draw sprites in the page with
     `SpriteSvg` (`apps/web/src/ui`), which writes a sprite's polygons as inline SVG: the
     same art as the map, sharp at any size, with team placeholders in a given army's
     colours, or in the text colour with `mono` (each polygon shaded by its lightness) for
     icons on coloured buttons. Interface icons are sprites too, `icon.<name>` under
     `svg/icon`, listed in `ui/icons.ts`; the capture flag uses team placeholders so it
     shows its owner. Units and terrain are shown by the same visual data the renderer
-    uses (`ui/spriteArt.ts`), autotiled terrain by its east-west piece, so new content
-    appears in menus and info cards as soon as it has art. Icons keep their own colours
-    in both themes, since the colours carry their meaning; instead each is drawn over its
-    silhouette stroked in the theme's `--icon-edge` colour (dark on light panels, a faint
-    light rim on dark ones), so an icon that is mostly white or mostly grey still shows.
-    Icons drawn `mono`, and unit and terrain art, have no edge. The main menu's emblem
-    is `title.emblem`, which is also the browser tab's icon (`ui/favicon.ts` writes it out
-    as an SVG data URL at startup, so replacing the sprite changes both), and its
-    backdrop is a whole map drawn from the same sprites as one SVG (section 9).
+    uses (`ui/spriteArt.ts`), so new content appears in menus and info cards as soon as
+    it has art. A terrain's card is a stack (`SpriteStack`): its ground's whole piece, its
+    cover's, then its object, autotiled terrain by its east-west piece. Icons keep their
+    own colours in both themes, since the colours carry their meaning; instead each is
+    drawn over its silhouette stroked in the theme's `--icon-edge` colour (dark on light
+    panels, a faint light rim on dark ones), so an icon that is mostly white or mostly
+    grey still shows. Icons drawn `mono`, and unit and terrain art, have no edge. The main
+    menu's emblem is `title.emblem`, which is also the browser tab's icon
+    (`ui/favicon.ts` writes it out as an SVG data URL at startup, so replacing the sprite
+    changes both), and its backdrop is a whole map drawn from the same sprites as one SVG
+    (section 9).
+
+**Map art rules.** Every piece of map art follows these, so the map reads as one picture:
+
+- Light comes from the top left: left and top faces light, right and bottom faces dark.
+- At most three tones per material (light, mid, dark), all from the palette.
+- No ground inside an object: an object is transparent round its feature and any
+  footprint or contact shade (dark tones just under it). `terrain.unknown` alone stays
+  opaque, the fallback for terrain with no art and no ground.
+- Surface edges pass through the crossing points of the seam contract, and may wobble in
+  between, so shores are not ruler-straight.
+- Detail (tufts, glints, pebbles) is about as dense on every ground, and kept clear of
+  cell sides so it is never cut off.
+- Lit art is never mirrored to make a variant. Pieces are turned only where their light
+  does not depend on which way they face (surface edges are lit evenly all round).
 
 ## 9. Renderer and UI
 
 - One `<canvas>` in a React component; DOM menus/panels/HUD are positioned over it.
 - `render(state, anim, camera, ui)` is a pure read of its inputs (rule 8).
-- **Layers**: (1) terrain + buildings, planned once per map and ownership change (which
-  sprite goes on each tile) and drawn into a view-sized layer that is only redrawn when
-  the plan, the camera or the tile size changes; (2) overlays (range, path arrow);
-  (3) units; (4) effects and cursor. An animated frame is one blit of layer 1 plus only
-  the visible units.
+- **Layers**: (1) terrain + buildings, drawn into a view-sized layer; (2) overlays
+  (range, path arrow); (3) units, each over its shadow; (4) effects and cursor. An
+  animated frame is one blit of layer 1 plus only the visible units.
+- **The terrain layer** is planned, then drawn in two passes (section 8). The surface
+  plan (`render/surfacePlan.ts`) holds, per layer, a `Uint8Array` of corner masks and one
+  of variants over the `(width + 1) x (height + 1)` cells, and the layer each cell starts
+  drawing from: the highest whose piece covers it whole. It is made once per terrain
+  change, and its cells are planned through a rectangle, so a map editor can re-plan the
+  3 x 3 cells round one changed tile. The object plan (`render/terrainLayer.ts`) is made
+  per terrain or ownership change. Drawing clips to the map: cell `(cx, cy)` goes at
+  `cx * t - c` with `c = t - floor(t / 2)`, on whole pixels at any tile size `t`, from its
+  start layer up; then objects row by row from the top, with rows below the view too
+  when a tall object there could reach into it.
+- **Scrolling**: when only the camera has moved, the layer is copied onto itself by the
+  pan and only the strips that came into view are drawn, each clipped to its strip
+  (`render/layerScroll.ts`); a jump larger than the view, or any other change (tile size,
+  plan, canvas size, theme), redraws it whole.
+- **Developer tools**: where `DEV_TOOLS` is set (the dev server, or a build made with
+  `vite build --mode profile`), the backquote key shows an overlay of frame times over the
+  last second, the sprite cache's canvases and megabytes, and the terrain layer's whole
+  redraws and scrolls, and `?devmap=showcase` opens a 30 x 20 map with every terrain,
+  coast shape, road junction and unit, kept out of the map list. Normal builds leave both
+  out.
 - **Loop**: `requestAnimationFrame` with a dirty flag. An idle board with no tween and
   no idle-frame flip draws nothing. This is the basis of the 60 fps target on 30x20.
 - **Culling**: only tiles within the camera rect are iterated.
@@ -902,7 +968,9 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   step even at 125% or 150% display scaling, and sprites are rasterised at exactly that
   size. The viewport carries `insets`, the edges the HUD covers: a map that fits is
   centred in the rest of the view, a larger one can scroll its edges out from under the
-  HUD, and the cursor is never scrolled beneath it.
+  HUD, and the cursor is never scrolled beneath it. Sprites are anti-aliased but placed
+  on whole pixels, and surface pieces fill their cells to the pixel, so neighbours meet
+  with no gap at any scale.
 - **Tweens**: slide-along-path, attack bump, capture hop, destroy puff (also for units lost
   to fuel). They are driven by engine `events`, live in transient animation state, and
   block input until done. A hidden page draws no frames, so tweens are skipped while it
@@ -953,9 +1021,11 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
 - **Main menu** (`ui/TitleScreen.tsx`): the page opens on it rather than on a game. Its
   panels are drawn like the HUD's, with the same panel, item and hint styles and icons,
   and float over a map drawn as one SVG from the board's sprites: `ui/mapScene.ts` lays
-  the map out with the renderer's terrain planning and the content visuals, and
-  `ui/MapSvg.tsx` writes each sprite once as a `<symbol>` and places it per tile, units
-  swapping idle frames. Behind the menu is the game just left, as it stands, or else a
+  the map out with the renderer's surface and object plans and the content visuals
+  (surface pieces on the corner grid, then objects top row first, units over their
+  shadows), and `ui/MapSvg.tsx` writes each sprite once as a `<symbol>` and places it,
+  units swapping idle frames. Terrain pieces are drawn 0.3 grid units past their edges,
+  so no hairline of the page shows where two smoothed edges meet. Behind the menu is the game just left, as it stands, or else a
   random map at the start with a unit on each building a side owns that builds units.
   - _Continue_ resumes the game left for the menu as it was, without reloading it, so
     nothing is lost if its autosave could not be written; otherwise it loads the newest
@@ -1031,13 +1101,26 @@ The content tests then check its damage rows, that its buildings can hold it, an
 
 **A unit-producing building** is a terrain entry with a `property`: append it to
 `terrain.ts` with `builds` (unit IDs) and `repairs` (move types it services), add a
-character for it to the ASCII legend, and draw `svg/building/<id>.svg` with team
+character for it to the ASCII legend, give it a `ground` in `terrainVisuals`, and draw
+`svg/building/<id>.svg` standing on a footprint, transparent round it, with team
 placeholders so it shows its owner. Without art it is a generic team-coloured depot. The
 build menu, repair and resupply, capture, income and the AI's production all read the
 property data, so it works everywhere at once.
 
-**Terrain** is the same without `property`: `svg/terrain/<id>.svg`, or an `autotile`
-rule in `terrainVisuals` and one sprite per neighbour mask.
+**Terrain** is the same without `property`. In `terrainVisuals`, choose the `ground` it
+lies on (and a `cover`, such as `canopy`, if neighbouring tiles should merge under one);
+then draw its object, `svg/terrain/<id>.svg`, transparent round the feature and lit from
+the top left (section 8's map art rules), or give it `object: false` if the ground is
+the whole look. Variants (`<id>.v1.svg`) are picked by position. Terrain that tiles by
+its neighbours, like a road, takes an `autotile` rule and one sprite per neighbour mask.
+Terrain with no ground is drawn as one opaque sprite over its tile, as before surfaces
+existed; shipped terrain must have a ground.
+
+**A surface** (a new ground or cover) is an entry in `surfaceLayers` with its order, the
+`reach` where its edges cross cell sides, and any layer it is laid `over`, and pieces
+`svg/<ground|cover>/<id>.<mask>.svg` for masks 1, 3, 7 and 15 (the rest are made by
+turning), with variants of 15. The web tests check every piece against the seam
+contract.
 
 **A commander**
 

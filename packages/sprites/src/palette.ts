@@ -28,6 +28,8 @@ export const palette = {
 
   sandLight: '#ead9a0',
   sand: '#d2be80',
+  /** Wet sand at the water's edge. */
+  sandDark: '#b9a46b',
 
   wallLight: '#ece7d9',
   wall: '#cbc5b5',

@@ -5,6 +5,7 @@ import {
   maps,
   MapRegistry,
   ruleset,
+  surfaceLayers,
   terrainVisual,
   TERN_REACH_ASCII,
   ternReach,
@@ -228,19 +229,71 @@ describe('ruleset', () => {
   });
 
   it('draws terrain and units by convention unless a visual says otherwise', () => {
-    expect(terrainVisual('forest', false)).toEqual({
+    expect(terrainVisual('forest', false)).toMatchObject({
       sprite: 'terrain.forest',
       fallback: 'terrain.unknown',
+      ground: 'grass',
     });
-    expect(terrainVisual('city', true)).toMatchObject({ sprite: 'building.city' });
-    expect(terrainVisual('sea', false).overlay?.sprite).toBe('terrain.coast');
+    // Woods and ranges run together under one canopy or one ridge of rock.
+    expect(terrainVisual('forest', false).cover).toBe('canopy');
+    expect(terrainVisual('mountain', false).cover).toBe('rock');
+    expect(terrainVisual('city', true)).toMatchObject({ sprite: 'building.city', ground: 'grass' });
+    // Open ground is drawn by its surface alone.
+    expect(terrainVisual('sea', false)).toMatchObject({ ground: 'water', object: false });
+    // Terrain with no visual entry has no ground, and is drawn as one opaque sprite.
+    expect(terrainVisual('swamp', false)).toEqual({
+      sprite: 'terrain.swamp',
+      fallback: 'terrain.unknown',
+    });
     expect(terrainVisual('road', false).autotile?.connectsTo).toContain('bridge');
     expect(unitVisual('tank', 'tread')).toEqual({
       sprite: 'unit.tank',
       fallback: 'unit.unknown',
       lift: 0,
+      shadow: { sprite: 'ui.groundShadow', alpha: expect.any(Number) },
     });
     expect(unitVisual('anything', 'air').lift).toBeGreaterThan(0);
+  });
+
+  it('shadows ground units and aircraft by move type, and not ships', () => {
+    for (const moveType of ['foot', 'mech', 'tire', 'tread']) {
+      expect(unitVisual('anything', moveType).shadow?.sprite, moveType).toBe('ui.groundShadow');
+    }
+    expect(unitVisual('anything', 'air').shadow?.sprite).toBe('ui.shadow');
+    for (const moveType of ['sea', 'lander', 'hover']) {
+      expect(unitVisual('anything', moveType).shadow, moveType).toBeUndefined();
+    }
+    for (const unit of compiled.units) {
+      const { shadow } = unitVisual(unit.id, compiled.moveTypes[unit.moveType]!);
+      if (shadow !== undefined) expect(shadow.alpha).toBeGreaterThan(0);
+      if (shadow !== undefined) expect(shadow.alpha).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('has well-formed surface layers that terrain names correctly', () => {
+    const ids = surfaceLayers.map((layer) => layer.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(surfaceLayers.map((layer) => layer.order)).size).toBe(ids.length);
+    expect(new Set(surfaceLayers.map((layer) => layer.sprite)).size).toBe(ids.length);
+    for (const layer of surfaceLayers) {
+      // Outlines cross cell sides inside the cell: between the two tile centres.
+      expect(layer.reach, layer.id).toBeGreaterThan(0);
+      expect(layer.reach, layer.id).toBeLessThan(48);
+      // Following `over` names a layer each time and never comes back round.
+      const seen = new Set([layer.id]);
+      for (let next = layer.over; next !== undefined;) {
+        expect(ids, `${layer.id} is laid over ${next}`).toContain(next);
+        expect(seen.has(next), `${layer.id} is laid over itself`).toBe(false);
+        seen.add(next);
+        next = surfaceLayers.find((other) => other.id === next)?.over;
+      }
+    }
+    for (const terrain of compiled.terrain) {
+      const visual = terrainVisual(terrain.id, terrain.isProperty);
+      for (const surface of [visual.ground, visual.cover]) {
+        if (surface !== undefined) expect(ids, terrain.id).toContain(surface);
+      }
+    }
   });
 });
 

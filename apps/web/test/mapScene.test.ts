@@ -1,7 +1,8 @@
 import { FALLBACK_SPRITES, ruleset as rawRuleset, ternReach, twinFords } from '@tactics/content';
 import { compileRuleset, NO_OWNER, NO_TILE, type GameState, type Unit } from '@tactics/engine';
-import { sprites } from '@tactics/sprites';
+import { palette, parseSpriteSvg, SpriteLibrary, sprites } from '@tactics/sprites';
 import { describe, expect, it } from 'vitest';
+import { compileSurfaces, planSurfaces } from '../src/render/surfacePlan';
 import { newGameRecord } from '../src/session/gameSession';
 import { mapScene, musterAtBuildings, unitsOnMap, type SceneUnit } from '../src/ui/mapScene';
 
@@ -12,22 +13,56 @@ function unitOf(type: string, owner: number, pos: number): SceneUnit {
   return { type: ruleset.units.findIndex((unit) => unit.id === type), owner, pos };
 }
 
-describe('mapScene', () => {
-  it('lays a sprite on every tile, with buildings in their owner’s colours', () => {
-    const scene = mapScene(ruleset, sprites, fresh, []);
-    expect([scene.width, scene.height]).toEqual([ternReach.width, ternReach.height]);
-    const tiles = new Set(scene.terrain.map((placed) => placed.y * scene.width + placed.x));
-    expect(tiles.size).toBe(ternReach.width * ternReach.height);
+/** The shipped sprites, a whole water piece and a mountain one and a half tiles tall. */
+function testArt(): SpriteLibrary {
+  const library = SpriteLibrary.fromSources({});
+  for (const id of sprites.ids()) library.add(id, sprites.get(id).frames);
+  const square = `<polygon points="0,0 48,0 48,48 0,48" fill="${palette.sea}"/>`;
+  library.add('ground.water.15', [parseSpriteSvg(`<svg viewBox="0 0 48 48">${square}</svg>`, 'w')]);
+  const peak = `<polygon points="24,0 48,72 0,72" fill="${palette.rock}"/>`;
+  library.add('terrain.mountain', [parseSpriteSvg(`<svg viewBox="0 0 48 72">${peak}</svg>`, 'm')]);
+  return library;
+}
 
-    const hq = ternReach.properties.find((property) => property.owner === 1)!;
-    const onHq = scene.terrain.filter((placed) => placed.x === hq.x && placed.y === hq.y);
-    expect(onHq.map((placed) => placed.owner)).toContain(1);
-    // Coasts are drawn over the sea, as on the board.
-    expect(scene.terrain.some((placed) => placed.sprite.id.startsWith('terrain.coast'))).toBe(true);
-    expect(scene.terrain.every((placed) => !placed.flip && placed.lift === 0)).toBe(true);
+describe('mapScene', () => {
+  it('lays out surfaces on the corner grid, as the board does', () => {
+    const library = testArt();
+    const scene = mapScene(ruleset, library, fresh, []);
+    expect([scene.width, scene.height]).toEqual([ternReach.width, ternReach.height]);
+    const plan = planSurfaces(fresh, compileSurfaces(ruleset, library));
+    const starts: string[] = [];
+    for (let cy = 0; cy < plan.height; cy++) {
+      for (let cx = 0; cx < plan.width; cx++) starts.push(`${cx - 0.5},${cy - 0.5}`);
+    }
+    // Every cell has a piece, half a tile up and left of its tile; edges spill past the map.
+    const placed = new Set(scene.surfaces.map((piece) => `${piece.x},${piece.y}`));
+    expect(placed).toEqual(new Set(starts));
+    expect(scene.surfaces.every((piece) => piece.owner === NO_OWNER && !piece.flip)).toBe(true);
   });
 
-  it('faces odd seats left, lifts aircraft over a shadow, and draws the top row first', () => {
+  it('places objects top row first, a tall one standing on its tile', () => {
+    const scene = mapScene(ruleset, testArt(), fresh, []);
+    const rows = scene.objects.map((placed) => Math.ceil(placed.y));
+    expect(rows).toEqual([...rows].sort((a, b) => a - b));
+    // Every peak is half a tile taller than its tile, so it reaches half into the row above.
+    const mountain = ruleset.terrainIndex.get('mountain')!;
+    const tiles = fresh.terrain.flatMap((terrain, tile) =>
+      terrain === mountain ? [[tile % fresh.width, Math.floor(tile / fresh.width) - 0.5]] : [],
+    );
+    const peaks = scene.objects.filter((placed) => placed.sprite.id.startsWith('terrain.mountain'));
+    expect(peaks.map((placed) => [placed.x, placed.y])).toEqual(tiles);
+    expect(tiles.length).toBeGreaterThan(0);
+  });
+
+  it('draws buildings in their owner’s colours', () => {
+    const scene = mapScene(ruleset, sprites, fresh, []);
+    const hq = ternReach.properties.find((property) => property.owner === 1)!;
+    const onHq = scene.objects.filter((placed) => placed.x === hq.x && placed.y === hq.y);
+    expect(onHq.map((placed) => placed.owner)).toContain(1);
+    expect(scene.objects.every((placed) => !placed.flip && placed.lift === 0)).toBe(true);
+  });
+
+  it('faces odd seats left, lifts aircraft, shadows them, and draws the top row first', () => {
     const scene = mapScene(ruleset, sprites, fresh, [
       unitOf('tank', 1, 40),
       unitOf('fighter', 0, 25),
@@ -38,7 +73,13 @@ describe('mapScene', () => {
     ]);
     expect(scene.units[0]!.lift).toBeGreaterThan(0);
     expect(scene.units[1]!.lift).toBe(0);
-    expect(scene.shadow?.id).toBe('ui.shadow');
+    // Aircraft cast their shadow below them, ground units stand on theirs, ships have none.
+    expect(scene.units.map((placed) => placed.shadow?.sprite.id)).toEqual([
+      'ui.shadow',
+      'ui.groundShadow',
+    ]);
+    const ship = mapScene(ruleset, sprites, fresh, [unitOf('cruiser', 0, 0)]).units[0]!;
+    expect(ship.shadow).toBeUndefined();
   });
 
   it('shows a unit without art as the placeholder, and skips what cannot be placed', () => {

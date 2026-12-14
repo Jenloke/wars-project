@@ -169,10 +169,6 @@ button.primary:focus-visible {
   height: 100%;
 }
 
-.map-svg .map-shadow {
-  opacity: 0.3;
-}
-
 .map-svg .idle-frame-1 {
   opacity: 0;
 }

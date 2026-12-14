@@ -1,19 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" shape-rendering="crispEdges">
-  <polygon points="0,0 48,0 48,48 0,48" fill="#74ad48"/>
-  <polygon points="6,8 18,5 12,16" fill="#8cc257"/>
-  <polygon points="28,12 37,9 33,18" fill="#8cc257"/>
-  <polygon points="30,30 42,33 35,41" fill="#5f943c"/>
-  <polygon points="7,35 16,31 14,42" fill="#5f943c"/>
-  <polygon points="14,14 34,14 34,34 14,34" fill="#a8a08c"/>
-  <polygon points="14,0 34,0 34,14 14,14" fill="#a8a08c"/>
-  <polygon points="31,0 34,0 34,14 31,14" fill="#8a8372"/>
-  <polygon points="22,3 26,3 26,11 22,11" fill="#c4bca8"/>
-  <polygon points="34,14 48,14 48,34 34,34" fill="#a8a08c"/>
-  <polygon points="34,31 48,31 48,34 34,34" fill="#8a8372"/>
-  <polygon points="37,22 45,22 45,26 37,26" fill="#c4bca8"/>
-  <polygon points="0,14 14,14 14,34 0,34" fill="#a8a08c"/>
-  <polygon points="0,31 14,31 14,34 0,34" fill="#8a8372"/>
-  <polygon points="3,22 11,22 11,26 3,26" fill="#c4bca8"/>
-  <polygon points="14,31 34,31 34,34 14,34" fill="#8a8372"/>
-  <polygon points="22,22 26,22 26,26 22,26" fill="#c4bca8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <polygon points="12,0 36,0 36,24 12,24" fill="#5f943c"/>
+  <polygon points="24,12 48,12 48,36 24,36" fill="#5f943c"/>
+  <polygon points="0,12 24,12 24,36 0,36" fill="#5f943c"/>
+  <polygon points="12,12 36,12 36,36 12,36" fill="#5f943c"/>
+  <polygon points="36,12 36,7 36.2,8.3 36.7,9.5 37.5,10.5 38.5,11.3 39.7,11.8 41,12" fill="#5f943c"/>
+  <polygon points="12,12 12,7 11.8,8.3 11.3,9.5 10.5,10.5 9.5,11.3 8.3,11.8 7,12" fill="#5f943c"/>
+  <polygon points="15,0 33,0 33,24 15,24" fill="#8a8372"/>
+  <polygon points="24,15 48,15 48,33 24,33" fill="#8a8372"/>
+  <polygon points="0,15 24,15 24,33 0,33" fill="#8a8372"/>
+  <polygon points="15,15 33,15 33,33 15,33" fill="#8a8372"/>
+  <polygon points="33,15 33,11 33.1,12 33.5,13 34.2,13.8 35,14.5 36,14.9 37,15" fill="#8a8372"/>
+  <polygon points="15,15 15,11 14.9,12 14.5,13 13.8,13.8 13,14.5 12,14.9 11,15" fill="#8a8372"/>
+  <polygon points="16,0 32,0 32,24 16,24" fill="#a8a08c"/>
+  <polygon points="24,16 48,16 48,32 24,32" fill="#a8a08c"/>
+  <polygon points="0,16 24,16 24,32 0,32" fill="#a8a08c"/>
+  <polygon points="16,16 32,16 32,32 16,32" fill="#a8a08c"/>
+  <polygon points="32,16 32,11 32.2,12.3 32.7,13.5 33.5,14.5 34.5,15.3 35.7,15.8 37,16" fill="#a8a08c"/>
+  <polygon points="16,16 16,11 15.8,12.3 15.3,13.5 14.5,14.5 13.5,15.3 12.3,15.8 11,16" fill="#a8a08c"/>
 </svg>
