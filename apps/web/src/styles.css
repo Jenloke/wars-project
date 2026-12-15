@@ -1316,6 +1316,17 @@ button.with-icon .sprite {
   font-weight: 600;
 }
 
+/* Marks the autosave of the game on screen. */
+.slot-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 11px;
+  color: var(--accent-ink);
+  vertical-align: 1px;
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
 .slot-time {
   font-size: 12px;
 }

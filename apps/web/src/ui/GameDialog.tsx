@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { closeDialog, openNewGameDialog } from '../input/interaction';
 import { downloadSave, readSaveFile } from '../saves/saveFiles';
 import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
-import { playGame, ruleset, saveStore, savesPersist, session } from '../session/game';
+import { autosave, playGame, ruleset, saveStore, savesPersist, session } from '../session/game';
 import { confirmReplace } from './confirmReplace';
 import { describeProgress, describeSave, formatSavedAt } from './saveSummary';
 import { Icon } from './SpriteSvg';
@@ -41,6 +41,8 @@ export function GameDialog({ mode }: GameDialogProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [saves, setSaves] = useState<readonly SaveSummary[]>(() => saveStore.list());
   const [status, setStatus] = useState<Status | null>(null);
+  // Play waits while the dialog is open, so the game's autosave cannot change.
+  const thisGame = saving ? autosave.saveId : null;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -179,7 +181,10 @@ export function GameDialog({ mode }: GameDialogProps) {
             return (
               <li key={summary.id} className="slot">
                 <div className="slot-info">
-                  <span className="slot-name">{SAVE_KIND_LABELS[summary.kind]}</span>
+                  <span className="slot-name">
+                    {SAVE_KIND_LABELS[summary.kind]}
+                    {summary.id === thisGame && <span className="slot-tag">This game</span>}
+                  </span>
                   <span>{describeProgress(summary)}</span>
                   <span className="muted slot-time">{formatSavedAt(summary.savedAt)}</span>
                 </div>
