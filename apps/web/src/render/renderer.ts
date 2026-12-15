@@ -16,6 +16,7 @@ import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
 import { uncoveredStrips } from './layerScroll';
+import { pathPoint } from './motion';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
@@ -151,6 +152,8 @@ export function createRenderer(
 
   // Per-frame drawing context, set at the top of `render`.
   let tile = GRID;
+  /** Reused for every point on a path, so drawing a slide allocates nothing. */
+  const scratchPoint = pathPoint();
   let originX = 0;
   let originY = 0;
 
@@ -267,19 +270,11 @@ export function createRenderer(
     if (unit === undefined) return;
 
     if (current.kind === 'slide') {
-      const tiles = current.tiles;
-      const along = playback.progress * (tiles.length - 1);
-      const index = Math.min(tiles.length - 2, Math.floor(along));
-      const t = along - index;
-      const a = tiles[index]!;
-      const b = tiles[index + 1]!;
-      drawUnit(
-        state,
-        unit,
-        tileX(a) + (tileX(b) - tileX(a)) * t,
-        tileY(a) + (tileY(b) - tileY(a)) * t,
-        frame,
+      const point = current.path.pointAt(
+        current.travel.distanceAt(playback.progress * current.duration),
+        scratchPoint,
       );
+      drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, frame);
       return;
     }
 

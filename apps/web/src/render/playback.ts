@@ -5,18 +5,25 @@ import {
   type TileIndex,
   type UnitId,
 } from '@tactics/engine';
-
-const SLIDE_MS_PER_TILE = 70;
-const BUMP_MS = 180;
-const HOP_MS = 260;
-const PUFF_MS = 320;
+import {
+  BUMP_MS,
+  HOP_MS,
+  PUFF_MS,
+  SLIDE_MS_PER_TILE,
+  SlidePath,
+  steadyTravel,
+  type Travel,
+} from './motion';
 
 export type Tween =
   | {
       readonly kind: 'slide';
       readonly unit: UnitId;
-      /** Tiles visited, starting with the tile the unit leaves. */
-      readonly tiles: readonly TileIndex[];
+      /** The line it follows, through the tiles it visits. */
+      readonly path: SlidePath;
+      readonly travel: Travel;
+      /** The tile it ends on. */
+      readonly to: TileIndex;
       readonly duration: number;
     }
   | {
@@ -34,27 +41,33 @@ export type Tween =
       readonly duration: number;
     };
 
+/** A slide through `tiles`, starting with the tile the unit leaves. */
+function slide(unit: UnitId, tiles: readonly TileIndex[], width: number, msPerTile: number): Tween {
+  const path = new SlidePath(tiles, width, 0);
+  const travel = steadyTravel(path.length, msPerTile);
+  return {
+    kind: 'slide',
+    unit,
+    path,
+    travel,
+    to: tiles[tiles.length - 1]!,
+    duration: travel.duration,
+  };
+}
+
 function tweensFor(next: GameState, events: readonly GameEvent[]): Tween[] {
   const tweens: Tween[] = [];
   for (const event of events) {
     switch (event.type) {
       case 'UnitMoved':
-        tweens.push({
-          kind: 'slide',
-          unit: event.unit,
-          tiles: [event.from, ...event.path],
-          duration: event.path.length * SLIDE_MS_PER_TILE,
-        });
+        tweens.push(slide(event.unit, [event.from, ...event.path], next.width, SLIDE_MS_PER_TILE));
         break;
       case 'Unloaded': {
         const carrier = next.units[event.from];
         if (carrier !== undefined) {
-          tweens.push({
-            kind: 'slide',
-            unit: event.unit,
-            tiles: [carrier.pos, event.to],
-            duration: SLIDE_MS_PER_TILE * 2,
-          });
+          tweens.push(
+            slide(event.unit, [carrier.pos, event.to], next.width, SLIDE_MS_PER_TILE * 2),
+          );
         }
         break;
       }
@@ -156,9 +169,7 @@ export class Playback {
   }
 
   private finish(tween: Tween): void {
-    if (tween.kind === 'slide') {
-      this.settled.set(tween.unit, tween.tiles[tween.tiles.length - 1]!);
-    }
+    if (tween.kind === 'slide') this.settled.set(tween.unit, tween.to);
   }
 }
 
