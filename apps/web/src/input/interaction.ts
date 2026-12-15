@@ -17,9 +17,12 @@ import {
   type TileIndex,
   type UnitId,
 } from '@tactics/engine';
-import { clampCamera, panToTile, zoomAt } from '../render/camera';
+import { MOTION_TIMING } from '@tactics/content';
+import { clampCamera, panToTile, zoomAt, type Camera } from '../render/camera';
+import { playback } from '../render/playback';
 import { autosave, ruleset, session, setGameAside } from '../session/game';
 import { IDLE_SELECTION, useUiStore, type DialogKind } from '../store/uiStore';
+import { currentMotion } from '../ui/motion';
 
 /**
  * The select -> move -> act flow. Every function here reads the game state and
@@ -105,8 +108,42 @@ function extendPath(state: GameState, tile: TileIndex): void {
   useUiStore.setState({ path: pathTo(field, tile, []) });
 }
 
-/** Moves the cursor to a tile, as far as the current mode allows. */
-export function moveCursor(tile: TileIndex): void {
+/**
+ * Moves the camera to `next`, gliding there from where it is drawn now. The
+ * store holds `next` at once; the renderer eases toward it.
+ */
+export function glideTo(next: Camera): void {
+  const { camera } = useUiStore.getState();
+  if (next.x === camera.x && next.y === camera.y && next.zoom === camera.zoom) return;
+  const now = performance.now();
+  // Reduced motion and animation off move the camera straight there.
+  const { scale, flourish } = currentMotion();
+  const duration = flourish ? MOTION_TIMING.glide * scale : 0;
+  playback.startGlide(playback.cameraAt(camera, now), now, duration);
+  useUiStore.setState({ camera: next });
+}
+
+/**
+ * Skips the action playing on the board to its end, and any glide, so the
+ * board shows the game as it now stands and orders, or the computer, can go on.
+ */
+export function skipAnimation(): void {
+  playback.finish();
+  if (useUiStore.getState().animating) useUiStore.setState({ animating: false });
+}
+
+/** The camera as drawn now, ending any glide, for a drag or zoom to start from. */
+function cameraNow(): Camera {
+  const drawn = playback.cameraAt(useUiStore.getState().camera, performance.now());
+  playback.stopGlide();
+  return drawn;
+}
+
+/**
+ * Moves the cursor to a tile, as far as the current mode allows, scrolling it
+ * into view: gliding there if `glide`, as keyboard moves do.
+ */
+export function moveCursor(tile: TileIndex, glide = false): void {
   if (tile === NO_TILE || isBusy()) return;
   const ui = useUiStore.getState();
   if (tile === ui.cursor) return;
@@ -129,9 +166,10 @@ export function moveCursor(tile: TileIndex): void {
   }
   const { camera, viewport } = useUiStore.getState();
   const panned = panToTile(camera, viewport, useUiStore.getState().cursor, state.width);
-  if (panned !== camera && (panned.x !== camera.x || panned.y !== camera.y)) {
-    useUiStore.setState({ camera: clampCamera(panned, viewport, state.width, state.height) });
-  }
+  if (panned === camera) return;
+  const next = clampCamera(panned, viewport, state.width, state.height);
+  if (glide) glideTo(next);
+  else useUiStore.setState({ camera: next });
 }
 
 /** Keyboard cursor movement. While choosing a target it cycles through targets. */
@@ -148,7 +186,9 @@ export function stepCursor(dx: number, dy: number): void {
   }
   const x = Math.max(0, Math.min(state.width - 1, (ui.cursor % state.width) + dx));
   const y = Math.max(0, Math.min(state.height - 1, Math.floor(ui.cursor / state.width) + dy));
-  moveCursor(y * state.width + x);
+  // Scrolling glides here; while targeting it stays direct, since the forecast
+  // bubble is placed where the camera is going.
+  moveCursor(y * state.width + x, true);
 }
 
 function confirmIdle(state: GameState, tile: TileIndex): void {
@@ -357,7 +397,8 @@ export function resign(): void {
 
 /** Zooms by whole steps around a point in canvas device pixels (default: centre). */
 export function zoomBy(delta: number, anchorX?: number, anchorY?: number): void {
-  const { camera, viewport } = useUiStore.getState();
+  const { viewport } = useUiStore.getState();
+  const camera = cameraNow();
   const state = session.getState();
   const next = zoomAt(
     camera,
@@ -369,7 +410,8 @@ export function zoomBy(delta: number, anchorX?: number, anchorY?: number): void 
 }
 
 export function panBy(dx: number, dy: number): void {
-  const { camera, viewport } = useUiStore.getState();
+  const { viewport } = useUiStore.getState();
+  const camera = cameraNow();
   const state = session.getState();
   const next = { ...camera, x: camera.x + dx, y: camera.y + dy };
   useUiStore.setState({ camera: clampCamera(next, viewport, state.width, state.height) });

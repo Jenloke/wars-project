@@ -2,16 +2,35 @@ import { NO_TILE, type GameEvent, type TileIndex } from '@tactics/engine';
 import { sprites } from '@tactics/sprites';
 import { useEffect, useRef, useState } from 'react';
 import { DEV_TOOLS } from '../devTools';
-import { cancel, clickTile, moveCursor, panBy, zoomBy } from '../input/interaction';
-import { clampCamera, panToTile, tileAtPoint } from '../render/camera';
+import {
+  cancel,
+  clickTile,
+  glideTo,
+  moveCursor,
+  panBy,
+  skipAnimation,
+  zoomBy,
+} from '../input/interaction';
+import { clampCamera, followMove, tileAtPoint } from '../render/camera';
 import { startDevOverlay } from '../render/devOverlay';
 import { playback } from '../render/playback';
 import { createRenderer, idleFrameAt, type Renderer } from '../render/renderer';
 import { ruleset, session } from '../session/game';
 import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
+import { currentMotion } from './motion';
 
 /** Pointer travel, in CSS pixels, before a press becomes a pan instead of a click. */
 const DRAG_THRESHOLD = 6;
+
+/** The two ends of an action, to frame on screen: a move's start and end, or an attacker and its target. */
+function endsOf(events: readonly GameEvent[], focus: TileIndex): readonly [TileIndex, TileIndex] {
+  for (const event of events) {
+    if (event.type === 'UnitMoved')
+      return [event.from, event.path[event.path.length - 1] ?? event.from];
+    if (event.type === 'Attacked') return [event.from, event.target];
+  }
+  return [focus, focus];
+}
 
 /** Where an action happened: where its unit ended up, or what it hit or built. */
 function focusOf(events: readonly GameEvent[]): TileIndex {
@@ -106,21 +125,20 @@ export function GameCanvas() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     const unsubscribeEvents = session.onEvents((previous, next, events) => {
       if (pageVisible()) {
-        playback.play(previous, next, events, performance.now());
+        playback.play(previous, next, events, performance.now(), { ruleset, ...currentMotion() });
         if (playback.active) useUiStore.setState({ animating: true });
       }
 
-      // Follow the computer's moves: bring each into view and point the cursor
-      // at it, so the info panel shows the unit that just acted.
+      // Follow the computer's moves: glide to show each, both ends if they fit,
+      // and point the cursor at it, so the info panel shows the unit that acted.
       if (previous.players[previous.activePlayer]!.controller !== 'ai') return;
       const tile = focusOf(events);
       if (tile === NO_TILE) return;
       const { camera, viewport } = useUiStore.getState();
-      const panned = panToTile(camera, viewport, tile, next.width);
-      useUiStore.setState({
-        cursor: tile,
-        camera: clampCamera(panned, viewport, next.width, next.height),
-      });
+      const [from, to] = endsOf(events, tile);
+      const followed = followMove(camera, viewport, from, to, next.width);
+      useUiStore.setState({ cursor: tile });
+      if (followed !== camera) glideTo(clampCamera(followed, viewport, next.width, next.height));
     });
 
     // Sprites are vector art bundled with the code, so drawing can start at once.
@@ -132,18 +150,25 @@ export function GameCanvas() {
     }
     const overlay = DEV_TOOLS && renderer !== null ? startDevOverlay(renderer) : null;
     let lastIdleFrame = -1;
+    let wasGliding = false;
     const frame = (time: number) => {
       const wasAnimating = playback.active;
       const animating = playback.update(time);
       if (wasAnimating && !animating) useUiStore.setState({ animating: false });
       const idleFrame = idleFrameAt(time);
-      const drew = dirty || animating || wasAnimating || idleFrame !== lastIdleFrame;
+      // A glide draws every frame until it has arrived, and once more on arrival.
+      const gliding = playback.gliding(time);
+      const drew =
+        dirty || animating || wasAnimating || gliding || wasGliding || idleFrame !== lastIdleFrame;
+      wasGliding = gliding;
       let drawMs = 0;
       if (drew) {
         dirty = false;
         lastIdleFrame = idleFrame;
         const started = performance.now();
-        renderer?.render({ state: session.getState(), ui: useUiStore.getState(), playback, time });
+        const ui = useUiStore.getState();
+        const camera = playback.cameraAt(ui.camera, time);
+        renderer?.render({ state: session.getState(), ui, playback, camera, time });
         drawMs = performance.now() - started;
       }
       overlay?.frame(time, drew, drawMs);
@@ -222,7 +247,9 @@ export function GameCanvas() {
       pressed = false;
       canvas.releasePointerCapture(event.pointerId);
       if (dragging) return;
-      if (event.button === 2) cancel();
+      // A click while an action plays skips to its end.
+      if (useUiStore.getState().animating) skipAnimation();
+      else if (event.button === 2) cancel();
       else if (event.button === 0) clickTile(tileUnder(event));
     };
     const onPointerCancel = () => {

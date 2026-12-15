@@ -22,6 +22,7 @@ import { mapScene, musterAtBuildings, unitsOnMap, type MapScene } from './mapSce
 import { MapSvg } from './MapSvg';
 import { describeProgress, formatSavedAt, summaryArmies } from './saveSummary';
 import { Icon, SpriteSvg } from './SpriteSvg';
+import { MotionButton } from './MotionButton';
 import { ThemeButton } from './ThemeButton';
 
 interface Backdrop {
@@ -152,6 +153,7 @@ export function TitleScreen() {
 
       <div className="hud-panel tool-group title-tools" role="toolbar" aria-label="Settings">
         <ThemeButton />
+        <MotionButton />
       </div>
 
       <main className="title-column">

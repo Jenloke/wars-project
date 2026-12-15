@@ -1,6 +1,7 @@
 import { NO_TILE, NO_UNIT, type TileIndex, type UnitId, type UnitOptions } from '@tactics/engine';
 import { create } from 'zustand';
 import { NO_INSETS, type Camera, type Insets, type Viewport } from '../render/camera';
+import type { MotionChoice } from '../ui/motion';
 import type { Theme, ThemeChoice } from '../ui/theme';
 
 /**
@@ -55,6 +56,10 @@ export interface UiState {
   /** The theme the player picked, and the one in effect once `system` is resolved. */
   readonly themeChoice: ThemeChoice;
   readonly theme: Theme;
+  /** How fast the map animates. */
+  readonly motion: MotionChoice;
+  /** True when the system asks for reduced motion. */
+  readonly reducedMotion: boolean;
 }
 
 export const IDLE_SELECTION = {
@@ -80,6 +85,8 @@ export const useUiStore = create<UiState>(() => ({
   hudInsets: NO_INSETS,
   themeChoice: 'system',
   theme: 'dark',
+  motion: 'normal',
+  reducedMotion: false,
 }));
 
 /** True for modes where a DOM menu has keyboard focus. */

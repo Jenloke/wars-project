@@ -124,6 +124,11 @@ describe('art for the shipped content', () => {
       expect(sprites.has(id)).toBe(true);
     }
     expect(sprites.get('ui.submerged').frames).toHaveLength(2);
+    // Captures: a gauge that fills in the capturer's colours, and a burst in the new owner's.
+    expect(sprites.get('ui.captureGauge').team).toBe(false);
+    expect(sprites.get('ui.captureGaugeFill').team).toBe(true);
+    expect(sprites.get('fx.capture').frames).toHaveLength(3);
+    expect(sprites.get('fx.capture').team).toBe(true);
   });
 
   it('has the shadow each unit is drawn over', () => {

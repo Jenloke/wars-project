@@ -81,16 +81,42 @@ export interface UnitShadow {
   readonly alpha: number;
 }
 
+/** How a unit moves across the map. */
+export interface MotionStyle {
+  /** Cruising speed, in tiles per second. */
+  readonly speed: number;
+  /** Radius of the curve at a bend, in grid units (0 to 24; 0 turns on the spot). */
+  readonly corner: number;
+  /** Height of the bob while moving, in grid units. */
+  readonly bob: number;
+  /** Distance per step, in tiles: one bob and one idle-frame swap. */
+  readonly stride: number;
+}
+
+/** The largest `corner`: half a tile, so a bend's curve stays inside its tile. */
+export const MAX_CORNER = 24;
+
 export interface UnitVisual {
   /** Sprite ID. Units are authored facing right; the renderer mirrors them. */
   readonly sprite: string;
   /** Drawn when `sprite` has no art yet, so a new unit is playable before it has any. */
   readonly fallback: string;
+  /**
+   * Frames drawn while the unit moves, in place of its idle frames, if this sprite
+   * has art. None is shipped: by convention it is `<sprite>.move`.
+   */
+  readonly moving: string;
   /** Height above its tile, in sprite grid units (48 to a tile). */
   readonly lift: number;
   /** Drawn on the ground under the unit, lifted or not. None for ships. */
   readonly shadow?: UnitShadow | undefined;
+  readonly motion: MotionStyle;
 }
+
+/** An entry in `unitVisuals`: any part of a unit's visual, and any part of its motion. */
+export type UnitVisualOverride = Partial<Omit<UnitVisual, 'motion'>> & {
+  readonly motion?: Partial<MotionStyle> | undefined;
+};
 
 /** Placeholder art for content that has none yet. */
 export const FALLBACK_SPRITES = {
@@ -164,19 +190,77 @@ const SHADOW_BY_MOVE_TYPE: Readonly<Record<string, UnitShadow>> = {
   air: { sprite: 'ui.shadow', alpha: 0.3 },
 };
 
+/** How units of a move type not listed below move. */
+export const DEFAULT_MOTION: MotionStyle = { speed: 12, corner: 12, bob: 0.5, stride: 0.5 };
+
+const ON_FOOT: MotionStyle = { speed: 10, corner: 8, bob: 1.5, stride: 0.5 };
+const AFLOAT: MotionStyle = { speed: 11, corner: 20, bob: 1, stride: 1.5 };
+
+/**
+ * How units of each move type move. Soldiers step, with a short stride and a
+ * tight turn; vehicles roll, humming with a small quick bob; ships and aircraft
+ * sweep round wide bends and rise and fall slowly.
+ */
+export const motionByMoveType: Readonly<Record<string, MotionStyle>> = {
+  foot: ON_FOOT,
+  mech: ON_FOOT,
+  tire: { speed: 14, corner: 14, bob: 0.5, stride: 0.25 },
+  tread: { speed: 12, corner: 12, bob: 0.5, stride: 0.25 },
+  air: { speed: 14, corner: 20, bob: 1, stride: 1.5 },
+  sea: AFLOAT,
+  lander: AFLOAT,
+};
+
+/**
+ * Timing shared by every animation on the map, in milliseconds unless it says
+ * otherwise. The speed setting scales all of it.
+ */
+export const MOTION_TIMING = {
+  /** Longest a slide may take: a longer path is driven faster to fit. */
+  longestSlide: 850,
+  /** Distance a unit takes to reach its cruising speed, in tiles. */
+  speedUp: 0.35,
+  /** Distance a unit takes to come to rest, in tiles. */
+  slowDown: 0.5,
+  /** A unit dips and rises as it stops. */
+  settle: 120,
+  /** A unit that has acted fades into the acted shade. */
+  dim: 150,
+  /** A capture gauge fills. */
+  captureGauge: 450,
+  /** A captured building's colours wipe from the old owner to the new. */
+  colourWipe: 350,
+  /** A unit fades onto a transport or into a unit it joins, or out of a transport. */
+  fade: 150,
+  /** The camera glides to where it is going. */
+  glide: 250,
+} as const;
+
 /**
  * Units drawn other than by convention. By convention unit `x` is sprite
- * `unit.x`, lifted and shadowed according to its move type.
+ * `unit.x`, lifted, shadowed and moved according to its move type. An entry
+ * may give part of a motion style, such as a faster `speed`.
  */
-export const unitVisuals: Readonly<Record<string, Partial<UnitVisual>>> = {};
+export const unitVisuals: Readonly<Record<string, UnitVisualOverride>> = {};
 
-/** How a unit of type `id` with move type `moveType` is drawn. */
-export function unitVisual(id: string, moveType: string): UnitVisual {
+/**
+ * How a unit of type `id` with move type `moveType` is drawn. `overrides` are
+ * the shipped `unitVisuals` unless given.
+ */
+export function unitVisual(
+  id: string,
+  moveType: string,
+  overrides: Readonly<Record<string, UnitVisualOverride>> = unitVisuals,
+): UnitVisual {
+  const { motion, ...override } = overrides[id] ?? {};
+  const sprite = override.sprite ?? `unit.${id}`;
   return {
-    sprite: `unit.${id}`,
+    sprite,
     fallback: FALLBACK_SPRITES.unit,
+    moving: `${sprite}.move`,
     lift: LIFT_BY_MOVE_TYPE[moveType] ?? 0,
     shadow: SHADOW_BY_MOVE_TYPE[moveType],
-    ...unitVisuals[id],
+    ...override,
+    motion: { ...(motionByMoveType[moveType] ?? DEFAULT_MOTION), ...motion },
   };
 }

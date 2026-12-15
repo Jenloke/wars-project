@@ -40,20 +40,26 @@ export { TWIN_FORDS_ASCII, twinFords } from './maps/twinFords';
 export { TERN_REACH_ASCII, ternReach } from './maps/ternReach';
 export { mapSchema, rulesetSchema } from './schemas';
 export {
+  DEFAULT_MOTION,
   FALLBACK_SPRITES,
   MASK_EAST,
   MASK_NORTH,
   MASK_SOUTH,
   MASK_WEST,
+  MAX_CORNER,
+  MOTION_TIMING,
+  motionByMoveType,
   surfaceLayers,
   terrainVisual,
   terrainVisuals,
   unitVisual,
   unitVisuals,
   type AutotileRule,
+  type MotionStyle,
   type SurfaceLayer,
   type TerrainVisual,
   type UnitShadow,
   type UnitVisual,
+  type UnitVisualOverride,
 } from './visuals';
 export { actionSchema, readSave, saveSchema } from './saves';

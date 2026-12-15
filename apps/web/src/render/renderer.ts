@@ -14,8 +14,9 @@ import { GRID, type Sprite, type SpriteLibrary } from '@tactics/sprites';
 import { armiesOf } from '../session/armies';
 import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
-import { tileSize } from './camera';
+import { tileSize, type Camera } from './camera';
 import { uncoveredStrips } from './layerScroll';
+import { bobAt, easeInOut, pathPoint, sideFacing, strideFrame, travelFacing } from './motion';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
@@ -32,6 +33,8 @@ const BACKGROUNDS: Readonly<Record<Theme, string>> = { dark: '#1b2a3a', light: '
 const IDLE_FRAME_MS = 500;
 const RANGE_ALPHA = 0.5;
 const TARGET_ALPHA = 0.6;
+/** How far a unit dips as it settles, in grid units. */
+const SETTLE_DIP = 1;
 /** Opacity of a dived unit, seen through the water. */
 const DIVED_ALPHA = 0.55;
 /** A unit is flagged as low once fuel or ammo drops to this fraction of its maximum. */
@@ -42,6 +45,8 @@ export interface Scene {
   readonly state: GameState;
   readonly ui: UiState;
   readonly playback: Playback;
+  /** The camera to draw with: the store's, or part-way through a glide toward it. */
+  readonly camera: Camera;
   /** Milliseconds, from `requestAnimationFrame`. */
   readonly time: number;
 }
@@ -76,13 +81,45 @@ function directionBit(from: TileIndex, to: TileIndex, width: number): number {
   return MASK_WEST;
 }
 
+/** How a unit is drawn this time: transient, reused for every unit drawn. */
+interface Pose {
+  /** 1 facing right, -1 left. */
+  facing: number;
+  /** Height above where it stands, in grid units. */
+  rise: number;
+  /** True while it moves, to show its movement frames. */
+  moving: boolean;
+  /** Opacity, 0 to 1. */
+  alpha: number;
+  /** How far it has faded into the acted shade, 0 to 1; -1 to shade it as the state says. */
+  dim: number;
+}
+
 /** How a unit type is drawn, with its sprites resolved. */
 interface UnitLook {
   readonly sprite: Sprite;
+  /** Frames drawn while it moves, if it has any; otherwise its idle frames. */
+  readonly moving: Sprite | undefined;
   /** Height above the tile, in grid units. */
   readonly lift: number;
   /** Drawn on the ground under the unit, however high it is lifted. */
   readonly shadow: { readonly sprite: Sprite; readonly alpha: number } | undefined;
+}
+
+/** The leftmost and rightmost points of a sprite's first frame, in grid units. */
+function horizontalSpan(art: Sprite | undefined): {
+  readonly left: number;
+  readonly right: number;
+} {
+  let left = GRID;
+  let right = 0;
+  for (const polygon of art?.frames[0]!.polygons ?? []) {
+    for (let i = 0; i < polygon.points.length; i += 2) {
+      left = Math.min(left, polygon.points[i]!);
+      right = Math.max(right, polygon.points[i]!);
+    }
+  }
+  return left < right ? { left, right } : { left: 0, right: GRID };
 }
 
 export function createRenderer(
@@ -104,6 +141,7 @@ export function createRenderer(
     const shadow = visual.shadow && library.find(visual.shadow.sprite);
     return {
       sprite: library.resolve([visual.sprite, visual.fallback])!,
+      moving: library.find(visual.moving),
       lift: visual.lift,
       shadow: shadow && { sprite: shadow, alpha: visual.shadow!.alpha },
     };
@@ -118,7 +156,12 @@ export function createRenderer(
     ammo: library.get('ui.iconAmmo'),
     puff: library.get('fx.puff'),
     submerged: library.find('ui.submerged'),
+    gauge: library.find('ui.captureGauge'),
+    gaugeFill: library.find('ui.captureGaugeFill'),
+    burst: library.find('fx.capture'),
   };
+  // The gauge fills across the width its fill is drawn over, whatever the art.
+  const gaugeSpan = horizontalSpan(sprite.gaugeFill);
   const hpDigits: (Sprite | undefined)[] = [];
   for (let pips = 0; pips < maxPips(ruleset); pips++) hpDigits.push(library.find(`ui.hp.${pips}`));
   const pathPieces: (Sprite | undefined)[] = [];
@@ -151,6 +194,9 @@ export function createRenderer(
 
   // Per-frame drawing context, set at the top of `render`.
   let tile = GRID;
+  /** Reused for every point on a path and every pose, so drawing allocates nothing. */
+  const scratchPoint = pathPoint();
+  const pose: Pose = { facing: 1, rise: 0, moving: false, alpha: 1, dim: -1 };
   let originX = 0;
   let originY = 0;
 
@@ -172,24 +218,64 @@ export function createRenderer(
     );
   }
 
-  function drawUnit(state: GameState, unit: Unit, x: number, y: number, frame: number): void {
+  function tileLeft(at: TileIndex, width: number): number {
+    return originX + (at % width) * tile;
+  }
+
+  function tileTop(at: TileIndex, width: number): number {
+    return originY + ((at / width) | 0) * tile;
+  }
+
+  /** Resets the scratch pose to a unit standing still, facing its side's way. */
+  function atRest(unit: Unit): Pose {
+    pose.facing = sideFacing(unit.owner);
+    pose.rise = 0;
+    pose.moving = false;
+    pose.alpha = 1;
+    pose.dim = -1;
+    return pose;
+  }
+
+  /** Draws a unit with its tile's top-left at `(x, y)`, posed as `posed` says. */
+  function drawUnit(
+    state: GameState,
+    unit: Unit,
+    x: number,
+    y: number,
+    frame: number,
+    posed: Pose = atRest(unit),
+  ): void {
     const px = Math.round(x);
     const py = Math.round(y);
     const look = unitLooks[unit.type]!;
-    const acted = unit.moved && unit.owner === state.activePlayer;
-    const lift = Math.round((look.lift * tile) / GRID);
+    const acted = posed.dim < 0 && unit.moved && unit.owner === state.activePlayer;
+    const lift = Math.round(((look.lift + posed.rise) * tile) / GRID);
 
     // The shadow stays on the ground: ground units stand on it, aircraft fly over it.
     if (look.shadow !== undefined) {
-      ctx.globalAlpha = look.shadow.alpha;
+      ctx.globalAlpha = look.shadow.alpha * posed.alpha;
       draw(cache.get(look.shadow.sprite, 0, -1), px, py);
     }
-    ctx.globalAlpha = unit.dived ? DIVED_ALPHA : 1;
-    // Sprites are authored facing right; odd player slots face left. Units that
-    // have acted hold still on their first frame.
-    const image = cache.get(look.sprite, acted ? 0 : frame, unit.owner, acted);
-    draw(image, px, py - lift, (unit.owner & 1) === 1);
-    ctx.globalAlpha = 1;
+    const alpha = (unit.dived ? DIVED_ALPHA : 1) * posed.alpha;
+    ctx.globalAlpha = alpha;
+    // Sprites are authored facing right. Units that have acted hold still on
+    // their first frame; moving ones show their movement frames if they have any.
+    const art = posed.moving && look.moving !== undefined ? look.moving : look.sprite;
+    const flip = posed.facing < 0;
+    if (posed.dim > 0) {
+      // Fading into the acted shade: the shaded copy over the plain one, both cached.
+      draw(cache.get(art, 0, unit.owner), px, py - lift, flip);
+      ctx.globalAlpha = alpha * posed.dim;
+      draw(cache.get(art, 0, unit.owner, true), px, py - lift, flip);
+    } else {
+      draw(
+        cache.get(art, acted || posed.dim === 0 ? 0 : frame, unit.owner, acted),
+        px,
+        py - lift,
+        flip,
+      );
+    }
+    ctx.globalAlpha = posed.alpha;
     if (unit.dived && sprite.submerged !== undefined) {
       draw(cache.get(sprite.submerged, frame, -1), px, py);
     }
@@ -205,6 +291,7 @@ export function createRenderer(
     if (def.maxAmmo > 0 && unit.ammo <= def.maxAmmo * LOW_SUPPLY_FRACTION) {
       draw(cache.get(sprite.ammo, 0, -1), px, py);
     }
+    ctx.globalAlpha = 1;
   }
 
   function drawOverlays(state: GameState, ui: UiState): void {
@@ -245,60 +332,185 @@ export function createRenderer(
 
   function drawPlayback(state: GameState, playback: Playback, frame: number): void {
     const { width } = state;
-    const tileX = (at: TileIndex) => originX + (at % width) * tile;
-    const tileY = (at: TileIndex) => originY + ((at / width) | 0) * tile;
-    const current = playback.current;
-    const busy = current !== null && current.kind !== 'puff' ? current.unit : NO_UNIT;
-
     for (const [id, at] of playback.settled) {
-      if (id === busy || playback.hidden.has(id)) continue;
+      if (playback.draws(id) || playback.hidden.has(id)) continue;
       const unit = state.units[id];
-      if (unit !== undefined) drawUnit(state, unit, tileX(at), tileY(at), frame);
+      if (unit !== undefined) drawUnit(state, unit, tileLeft(at, width), tileTop(at, width), frame);
     }
+    const current = playback.current;
     if (current === null) return;
+    const progress = playback.progress;
 
     if (current.kind === 'puff') {
       const frames = sprite.puff.frames.length;
-      const step = Math.min(frames - 1, Math.floor(playback.progress * frames));
-      draw(cache.get(sprite.puff, step, -1), tileX(current.at), tileY(current.at));
+      const step = Math.min(frames - 1, Math.floor(progress * frames));
+      draw(
+        cache.get(sprite.puff, step, -1),
+        tileLeft(current.at, width),
+        tileTop(current.at, width),
+      );
+      return;
+    }
+    if (current.kind === 'claim') {
+      if (!current.burst || sprite.burst === undefined) return;
+      const frames = sprite.burst.frames.length;
+      const step = Math.min(frames - 1, Math.floor(progress * frames));
+      draw(
+        cache.get(sprite.burst, step, current.to),
+        tileLeft(current.at, width),
+        tileTop(current.at, width),
+      );
+      return;
+    }
+    if (current.kind === 'dim') {
+      for (let i = 0; i < current.units.length; i++) {
+        const unit = state.units[current.units[i]!];
+        if (unit === undefined) continue;
+        const at = current.tiles[i]!;
+        const posed = atRest(unit);
+        posed.dim = progress;
+        drawUnit(state, unit, tileLeft(at, width), tileTop(at, width), frame, posed);
+      }
       return;
     }
     const unit = state.units[current.unit];
     if (unit === undefined) return;
 
-    if (current.kind === 'slide') {
-      const tiles = current.tiles;
-      const along = playback.progress * (tiles.length - 1);
-      const index = Math.min(tiles.length - 2, Math.floor(along));
-      const t = along - index;
-      const a = tiles[index]!;
-      const b = tiles[index + 1]!;
-      drawUnit(
-        state,
-        unit,
-        tileX(a) + (tileX(b) - tileX(a)) * t,
-        tileY(a) + (tileY(b) - tileY(a)) * t,
-        frame,
-      );
-      return;
+    switch (current.kind) {
+      case 'slide': {
+        const distance = current.travel.distanceAt(playback.elapsed);
+        const point = current.path.pointAt(distance, scratchPoint);
+        const posed = atRest(unit);
+        posed.facing = travelFacing(point.facing, unit.owner);
+        posed.rise = bobAt(distance, current.travel.paceAt(playback.elapsed), current.style);
+        posed.moving = true;
+        // Out of a transport: it fades in over the first third of the way.
+        if (current.fadeIn) posed.alpha = Math.min(1, progress * 3);
+        const step = strideFrame(distance, current.style.stride);
+        drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, step, posed);
+        return;
+      }
+      case 'settle': {
+        // Down and back up, turning to face its side's way at the bottom.
+        const posed = atRest(unit);
+        posed.rise = -SETTLE_DIP * Math.sin(Math.PI * progress);
+        if (progress < 0.5) posed.facing = current.facing;
+        drawUnit(
+          state,
+          unit,
+          tileLeft(current.at, width),
+          tileTop(current.at, width),
+          frame,
+          posed,
+        );
+        return;
+      }
+      case 'fadeInto': {
+        // The transport, or the unit joined, dips as the unit fades onto it.
+        const host = state.units[current.into];
+        const hostAt = host === undefined ? NO_TILE : (playback.settled.get(host.id) ?? host.pos);
+        if (host !== undefined && hostAt !== NO_TILE) {
+          const posed = atRest(host);
+          posed.rise = -SETTLE_DIP * Math.sin(Math.PI * progress);
+          drawUnit(state, host, tileLeft(hostAt, width), tileTop(hostAt, width), frame, posed);
+        }
+        const posed = atRest(unit);
+        posed.facing = current.facing;
+        posed.alpha = 1 - progress;
+        drawUnit(
+          state,
+          unit,
+          tileLeft(current.at, width),
+          tileTop(current.at, width),
+          frame,
+          posed,
+        );
+        return;
+      }
+      case 'bump': {
+        const swing = Math.sin(Math.PI * progress);
+        const dx = Math.sign((current.toward % width) - (current.from % width));
+        const dy = Math.sign(((current.toward / width) | 0) - ((current.from / width) | 0));
+        const reach = swing * tile * 0.3;
+        drawUnit(
+          state,
+          unit,
+          tileLeft(current.from, width) + dx * reach,
+          tileTop(current.from, width) + dy * reach,
+          frame,
+        );
+        return;
+      }
+      case 'capture': {
+        // Two hops while the gauge fills, eased, in the capturer's colours.
+        const posed = atRest(unit);
+        posed.rise = current.hop * Math.abs(Math.sin(2 * Math.PI * progress));
+        const x = tileLeft(current.at, width);
+        const y = tileTop(current.at, width);
+        drawUnit(state, unit, x, y, frame, posed);
+        const points = ruleset.rules.capturePoints;
+        const from = 1 - current.from / points;
+        const to = 1 - current.to / points;
+        drawGauge(x, y, from + (to - from) * easeInOut(progress), current.owner);
+        return;
+      }
     }
+  }
 
-    const swing = Math.sin(Math.PI * playback.progress);
-    if (current.kind === 'bump') {
-      const dx = Math.sign((current.toward % width) - (current.from % width));
-      const dy = Math.sign(((current.toward / width) | 0) - ((current.from / width) | 0));
-      const reach = swing * tile * 0.3;
-      drawUnit(
-        state,
-        unit,
-        tileX(current.from) + dx * reach,
-        tileY(current.from) + dy * reach,
-        frame,
-      );
-    } else {
-      const at = playback.settled.get(current.unit) ?? unit.pos;
-      if (at !== NO_TILE) drawUnit(state, unit, tileX(at), tileY(at) - swing * tile * 0.25, frame);
+  /** The capture gauge over the tile at `(x, y)`, filled to `fill` (0 to 1) in `owner`'s colours. */
+  function drawGauge(x: number, y: number, fill: number, owner: number): void {
+    if (sprite.gauge === undefined || sprite.gaugeFill === undefined) return;
+    const px = Math.round(x);
+    const py = Math.round(y);
+    draw(cache.get(sprite.gauge, 0, -1), px, py);
+    const left = px + Math.round((gaugeSpan.left * tile) / GRID);
+    const right = px + Math.round((gaugeSpan.right * tile) / GRID);
+    const width = Math.round((right - left) * Math.max(0, Math.min(1, fill)));
+    if (width <= 0) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, py, width, tile);
+    ctx.clip();
+    draw(cache.get(sprite.gaugeFill, 0, owner), px, py);
+    ctx.restore();
+  }
+
+  /**
+   * Buildings changing hands: over the layer, which still shows the old owner,
+   * the building is drawn in its new owner's colours up to `fraction` of its
+   * height from the bottom, its whole height for one already claimed.
+   */
+  function drawClaims(state: GameState, playback: Playback): void {
+    for (const [at, owner] of playback.claimed) drawClaim(state, at, owner, 1);
+    const current = playback.current;
+    if (current?.kind === 'claim') {
+      drawClaim(state, current.at, current.to, easeInOut(playback.progress));
     }
+  }
+
+  function drawClaim(state: GameState, at: TileIndex, owner: number, fraction: number): void {
+    const object = plan?.object[at];
+    if (plan === null || object === undefined || fraction <= 0) return;
+    const { width } = state;
+    const x = tileLeft(at, width);
+    const bottom = tileTop(at, width) + tile;
+    const image = cache.get(object, 0, owner);
+    const shown = Math.round(image.height * fraction);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, bottom - shown, tile, shown);
+    ctx.clip();
+    ctx.drawImage(image, x, bottom - image.height);
+    // Tall objects in the rows below reach up over this one: put them back on top.
+    for (let rows = 1; rows * GRID < plan.tallest; rows++) {
+      const below = at + rows * width;
+      if (below >= plan.object.length) break;
+      const reaching = plan.object[below];
+      if (reaching === undefined || reaching.frames[0]!.height <= rows * GRID) continue;
+      const tall = cache.get(reaching, 0, plan.owner[below] ?? -1);
+      ctx.drawImage(tall, x, bottom + rows * tile - tall.height);
+    }
+    ctx.restore();
   }
 
   /** Redraws the terrain layer if anything it depends on has changed. */
@@ -386,10 +598,10 @@ export function createRenderer(
   }
 
   function render(scene: Scene): void {
-    const { ui, playback, time } = scene;
+    const { ui, playback, camera, time } = scene;
     const animating = playback.base !== null;
     const state = playback.base ?? scene.state;
-    const { camera, viewport } = ui;
+    const { viewport } = ui;
     const { width, height } = state;
     background = BACKGROUNDS[ui.theme];
 
@@ -422,21 +634,21 @@ export function createRenderer(
     updateLayer(state, { x0, y0, x1, y1 });
     ctx.drawImage(layer, 0, 0);
 
-    // Layer 2: range, targets and the path arrow.
-    if (!animating) drawOverlays(state, ui);
+    // Layer 2: buildings changing hands while animating; else range, targets and the path arrow.
+    if (animating) drawClaims(state, playback);
+    else drawOverlays(state, ui);
 
     // Layer 3: units. Once a move is confirmed the unit is shown at its destination.
     const frame = idleFrameAt(time);
     const previewing = !animating && ui.mode !== 'idle' && ui.mode !== 'moving';
     const relocated = previewing && ui.path.length > 0 ? ui.selectedUnit : NO_UNIT;
-    const current = playback.current;
-    const busy = animating && current !== null && current.kind !== 'puff' ? current.unit : NO_UNIT;
 
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
         const id = state.occupant[y * width + x]!;
-        if (id === NO_UNIT || id === relocated || id === busy) continue;
-        if (animating && (playback.settled.has(id) || playback.hidden.has(id))) continue;
+        if (id === NO_UNIT || id === relocated) continue;
+        if (animating && (playback.draws(id) || playback.settled.has(id))) continue;
+        if (animating && playback.hidden.has(id)) continue;
         drawUnit(state, state.units[id]!, originX + x * tile, originY + y * tile, frame);
       }
     }

@@ -2,8 +2,12 @@ import { applyAction, compileRuleset, createGame, NO_DAMAGE, type Action } from 
 import { describe, expect, it } from 'vitest';
 import {
   asciiToMap,
+  DEFAULT_MOTION,
   maps,
   MapRegistry,
+  MAX_CORNER,
+  MOTION_TIMING,
+  motionByMoveType,
   ruleset,
   surfaceLayers,
   terrainVisual,
@@ -249,10 +253,44 @@ describe('ruleset', () => {
     expect(unitVisual('tank', 'tread')).toEqual({
       sprite: 'unit.tank',
       fallback: 'unit.unknown',
+      moving: 'unit.tank.move',
       lift: 0,
       shadow: { sprite: 'ui.groundShadow', alpha: expect.any(Number) },
+      motion: motionByMoveType.tread,
     });
     expect(unitVisual('anything', 'air').lift).toBeGreaterThan(0);
+  });
+
+  it('moves units by move type, with a default and overrides per unit', () => {
+    for (const moveType of compiled.moveTypes) {
+      expect(motionByMoveType[moveType], moveType).toBeDefined();
+      expect(unitVisual('anything', moveType).motion).toEqual(motionByMoveType[moveType]);
+    }
+    expect(unitVisual('anything', 'hover').motion).toEqual(DEFAULT_MOTION);
+    // An override may give part of a style; the rest comes from the move type.
+    const overrides = { scout: { sprite: 'unit.jeep', motion: { speed: 20 } } };
+    expect(unitVisual('scout', 'tire', overrides)).toMatchObject({
+      sprite: 'unit.jeep',
+      moving: 'unit.jeep.move',
+      motion: { ...motionByMoveType.tire, speed: 20 },
+    });
+    expect(unitVisual('tank', 'tread', overrides).motion).toEqual(motionByMoveType.tread);
+    for (const style of [DEFAULT_MOTION, ...Object.values(motionByMoveType)]) {
+      expect(style.speed).toBeGreaterThan(0);
+      expect(style.stride).toBeGreaterThan(0);
+      expect(style.bob).toBeGreaterThanOrEqual(0);
+      // A bend's curve stays inside its tile.
+      expect(style.corner).toBeGreaterThanOrEqual(0);
+      expect(style.corner).toBeLessThanOrEqual(MAX_CORNER);
+    }
+    expect(MAX_CORNER).toBe(24);
+    for (const unit of compiled.units) {
+      const { motion } = unitVisual(unit.id, compiled.moveTypes[unit.moveType]!);
+      expect(motion.corner, unit.id).toBeLessThanOrEqual(MAX_CORNER);
+    }
+    for (const [name, value] of Object.entries(MOTION_TIMING)) {
+      expect(value, name).toBeGreaterThan(0);
+    }
   });
 
   it('shadows ground units and aircraft by move type, and not ships', () => {
