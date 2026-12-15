@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bobAt,
   pathPoint,
   sideFacing,
   SlidePath,
+  strideFrame,
   travel,
   travelFacing,
   type PathPoint,
@@ -227,5 +229,37 @@ describe('the speed profile', () => {
       9,
     );
     expect(travel(30, 10, TIMING, 0.5).duration).toBe(425);
+  });
+});
+
+describe('gait', () => {
+  const style = { bob: 1.5, stride: 0.5 };
+
+  it('swaps frames once per stride of distance', () => {
+    expect(strideFrame(0, 0.5)).toBe(0);
+    expect(strideFrame(0.49, 0.5)).toBe(0);
+    expect(strideFrame(0.5, 0.5)).toBe(1);
+    expect(strideFrame(1.2, 0.5)).toBe(2);
+    expect(strideFrame(1.2, 1.5)).toBe(0);
+    // Wheels turn twice as often as feet over the same ground.
+    expect(strideFrame(2, 0.25)).toBe(2 * strideFrame(2, 0.5));
+  });
+
+  it('bobs once per stride at full speed, and not at all at rest', () => {
+    expect(bobAt(0, 1, style)).toBe(0);
+    expect(bobAt(0.25, 1, style)).toBeCloseTo(1.5, 9);
+    expect(bobAt(0.5, 1, style)).toBeCloseTo(0, 9);
+    expect(bobAt(0.25, 0.5, style)).toBeCloseTo(0.75, 9);
+    for (const distance of [0, 0.1, 0.25, 0.7, 3.3]) expect(bobAt(distance, 0, style)).toBe(0);
+    // A slide is at rest at both ends, so it neither starts nor stops in the air.
+    const motion = travel(3.3, 10, TIMING);
+    expect(bobAt(motion.distanceAt(motion.duration), motion.paceAt(motion.duration), style)).toBe(
+      0,
+    );
+    for (let t = 0; t <= motion.duration; t += 5) {
+      const bob = bobAt(motion.distanceAt(t), motion.paceAt(t), style);
+      expect(bob).toBeGreaterThanOrEqual(0);
+      expect(bob).toBeLessThanOrEqual(style.bob);
+    }
   });
 });

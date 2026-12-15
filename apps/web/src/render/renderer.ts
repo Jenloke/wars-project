@@ -16,7 +16,7 @@ import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
 import { uncoveredStrips } from './layerScroll';
-import { pathPoint, sideFacing, travelFacing } from './motion';
+import { bobAt, pathPoint, sideFacing, strideFrame, travelFacing } from './motion';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
@@ -77,9 +77,21 @@ function directionBit(from: TileIndex, to: TileIndex, width: number): number {
   return MASK_WEST;
 }
 
+/** How a unit is drawn this time: transient, reused for every unit drawn. */
+interface Pose {
+  /** 1 facing right, -1 left. */
+  facing: number;
+  /** Height above where it stands, in grid units. */
+  rise: number;
+  /** True while it moves, to show its movement frames. */
+  moving: boolean;
+}
+
 /** How a unit type is drawn, with its sprites resolved. */
 interface UnitLook {
   readonly sprite: Sprite;
+  /** Frames drawn while it moves, if it has any; otherwise its idle frames. */
+  readonly moving: Sprite | undefined;
   /** Height above the tile, in grid units. */
   readonly lift: number;
   /** Drawn on the ground under the unit, however high it is lifted. */
@@ -105,6 +117,7 @@ export function createRenderer(
     const shadow = visual.shadow && library.find(visual.shadow.sprite);
     return {
       sprite: library.resolve([visual.sprite, visual.fallback])!,
+      moving: library.find(visual.moving),
       lift: visual.lift,
       shadow: shadow && { sprite: shadow, alpha: visual.shadow!.alpha },
     };
@@ -152,8 +165,9 @@ export function createRenderer(
 
   // Per-frame drawing context, set at the top of `render`.
   let tile = GRID;
-  /** Reused for every point on a path, so drawing a slide allocates nothing. */
+  /** Reused for every point on a path and every pose, so drawing allocates nothing. */
   const scratchPoint = pathPoint();
+  const pose: Pose = { facing: 1, rise: 0, moving: false };
   let originX = 0;
   let originY = 0;
 
@@ -175,23 +189,28 @@ export function createRenderer(
     );
   }
 
-  /**
-   * Draws a unit with its tile's top-left at `(x, y)`, facing `facing` (1 right,
-   * -1 left), or its side's way at rest.
-   */
+  /** Resets the scratch pose to a unit standing still, facing its side's way. */
+  function atRest(unit: Unit): Pose {
+    pose.facing = sideFacing(unit.owner);
+    pose.rise = 0;
+    pose.moving = false;
+    return pose;
+  }
+
+  /** Draws a unit with its tile's top-left at `(x, y)`, posed as `posed` says. */
   function drawUnit(
     state: GameState,
     unit: Unit,
     x: number,
     y: number,
     frame: number,
-    facing = sideFacing(unit.owner),
+    posed: Pose = atRest(unit),
   ): void {
     const px = Math.round(x);
     const py = Math.round(y);
     const look = unitLooks[unit.type]!;
     const acted = unit.moved && unit.owner === state.activePlayer;
-    const lift = Math.round((look.lift * tile) / GRID);
+    const lift = Math.round(((look.lift + posed.rise) * tile) / GRID);
 
     // The shadow stays on the ground: ground units stand on it, aircraft fly over it.
     if (look.shadow !== undefined) {
@@ -200,9 +219,10 @@ export function createRenderer(
     }
     ctx.globalAlpha = unit.dived ? DIVED_ALPHA : 1;
     // Sprites are authored facing right. Units that have acted hold still on
-    // their first frame.
-    const image = cache.get(look.sprite, acted ? 0 : frame, unit.owner, acted);
-    draw(image, px, py - lift, facing < 0);
+    // their first frame; moving ones show their movement frames if they have any.
+    const art = posed.moving && look.moving !== undefined ? look.moving : look.sprite;
+    const image = cache.get(art, acted ? 0 : frame, unit.owner, acted);
+    draw(image, px, py - lift, posed.facing < 0);
     ctx.globalAlpha = 1;
     if (unit.dived && sprite.submerged !== undefined) {
       draw(cache.get(sprite.submerged, frame, -1), px, py);
@@ -281,9 +301,14 @@ export function createRenderer(
     if (unit === undefined) return;
 
     if (current.kind === 'slide') {
-      const point = current.path.pointAt(current.travel.distanceAt(playback.elapsed), scratchPoint);
-      const facing = travelFacing(point.facing, unit.owner);
-      drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, frame, facing);
+      const distance = current.travel.distanceAt(playback.elapsed);
+      const point = current.path.pointAt(distance, scratchPoint);
+      const posed = atRest(unit);
+      posed.facing = travelFacing(point.facing, unit.owner);
+      posed.rise = bobAt(distance, current.travel.paceAt(playback.elapsed), current.style);
+      posed.moving = true;
+      const step = strideFrame(distance, current.style.stride);
+      drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, step, posed);
       return;
     }
 

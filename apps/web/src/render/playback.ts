@@ -17,7 +17,7 @@ export type Tween =
       /** The line it follows, through the tiles it visits. */
       readonly path: SlidePath;
       readonly travel: Travel;
-      /** How the unit moves. */
+      /** How the unit moves: its bob and stride. */
       readonly style: MotionStyle;
       /** The tile it ends on. */
       readonly to: TileIndex;
@@ -43,7 +43,7 @@ export interface PlayOptions {
   readonly ruleset: CompiledRuleset;
   /** Multiplies every duration: 1 at normal speed, 0.5 fast. 0 plays nothing. */
   readonly scale?: number | undefined;
-  /** Curves at bends; off for reduced motion. */
+  /** Curves at bends and bobbing; off for reduced motion. */
   readonly flourish?: boolean | undefined;
 }
 
@@ -74,8 +74,11 @@ interface Plan {
 function slide(plan: Plan, unit: UnitId, tiles: readonly TileIndex[]): Tween | null {
   const mover = plan.previous.units[unit] ?? plan.next.units[unit];
   if (mover === undefined || tiles.length < 2) return null;
-  const style = plan.styles[mover.type]!;
-  const radius = plan.flourish ? style.corner / GRID : 0;
+  // Reduced motion takes bends square and glides without bobbing.
+  const style = plan.flourish
+    ? plan.styles[mover.type]!
+    : { ...plan.styles[mover.type]!, corner: 0, bob: 0 };
+  const radius = style.corner / GRID;
   const path = new SlidePath(tiles, plan.next.width, radius);
   const motion = travel(path.length, style.speed, MOTION_TIMING, plan.scale);
   return {

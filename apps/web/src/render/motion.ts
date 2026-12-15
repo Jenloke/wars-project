@@ -329,3 +329,25 @@ class EasedTravel implements Travel {
     return (1 + Math.cos((Math.PI * (cruised - this.cruiseTime)) / this.downTime)) / 2;
   }
 }
+
+/**
+ * Which frame a moving unit shows `distance` tiles along: the next one every
+ * `stride` tiles, so its feet or tracks keep pace with the ground. Wraps round
+ * however many frames the sprite has.
+ */
+export function strideFrame(distance: number, stride: number): number {
+  return Math.max(0, Math.floor(distance / stride));
+}
+
+/**
+ * How far a moving unit is raised `distance` tiles along, in grid units: one
+ * bob of height `bob` per stride, scaled by its `pace` (0 at rest to 1 at full
+ * speed), so it settles to the ground as it slows.
+ */
+export function bobAt(
+  distance: number,
+  pace: number,
+  style: { readonly bob: number; readonly stride: number },
+): number {
+  return style.bob * pace * Math.abs(Math.sin((Math.PI * distance) / style.stride));
+}
