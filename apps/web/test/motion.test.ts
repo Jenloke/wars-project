@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { pathPoint, SlidePath, travel, type PathPoint, type Travel } from '../src/render/motion';
+import {
+  pathPoint,
+  sideFacing,
+  SlidePath,
+  travel,
+  travelFacing,
+  type PathPoint,
+  type Travel,
+} from '../src/render/motion';
 
 const WIDTH = 10;
 const tile = (x: number, y: number) => y * WIDTH + x;
@@ -108,6 +116,23 @@ describe('slide paths', () => {
       expect(at(path, path.length - 0.2).facing).toBe(-1);
       expect(at(path, path.length).facing).toBe(-1);
     }
+  });
+});
+
+describe('facing', () => {
+  it('is right on eastward legs, left on westward ones and unchanged on vertical ones', () => {
+    const path = new SlidePath(WINDING, WIDTH, 0.5);
+    for (const owner of [0, 1]) {
+      // North first: the unit keeps its side's facing until it goes sideways.
+      expect(travelFacing(at(path, 0.25).facing, owner)).toBe(sideFacing(owner));
+      expect(travelFacing(at(path, 2).facing, owner)).toBe(1);
+      expect(travelFacing(at(path, 4).facing, owner)).toBe(1);
+      expect(travelFacing(at(path, path.length).facing, owner)).toBe(-1);
+    }
+  });
+
+  it('is the side’s once settled: even seats face right and odd seats left', () => {
+    expect([0, 1, 2, 3].map(sideFacing)).toEqual([1, -1, 1, -1]);
   });
 });
 

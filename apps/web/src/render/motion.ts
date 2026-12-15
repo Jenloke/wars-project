@@ -13,6 +13,23 @@ export const HOP_MS = 260;
 /** A destroyed unit goes up in smoke. */
 export const PUFF_MS = 320;
 
+/**
+ * The way a side's units face at rest: 1 right, -1 left. Sprites are drawn
+ * facing right; units of odd seats are mirrored to face left.
+ */
+export function sideFacing(owner: number): number {
+  return (owner & 1) === 1 ? -1 : 1;
+}
+
+/**
+ * The way a moving unit faces, given the facing its path gives (see
+ * `PathPoint.facing`): the way it last went sideways, or its side's way if it
+ * has only gone up or down. Facing is worked out as it is drawn, never stored.
+ */
+export function travelFacing(pathFacing: number, owner: number): number {
+  return pathFacing !== 0 ? pathFacing : sideFacing(owner);
+}
+
 /** A point on a path, in tiles from the map's top-left corner, and the way it is heading. */
 export interface PathPoint {
   /** Where a unit there is drawn: the top-left corner of the tile it would fill. */

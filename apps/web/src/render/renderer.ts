@@ -16,7 +16,7 @@ import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
 import { uncoveredStrips } from './layerScroll';
-import { pathPoint } from './motion';
+import { pathPoint, sideFacing, travelFacing } from './motion';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
@@ -175,7 +175,18 @@ export function createRenderer(
     );
   }
 
-  function drawUnit(state: GameState, unit: Unit, x: number, y: number, frame: number): void {
+  /**
+   * Draws a unit with its tile's top-left at `(x, y)`, facing `facing` (1 right,
+   * -1 left), or its side's way at rest.
+   */
+  function drawUnit(
+    state: GameState,
+    unit: Unit,
+    x: number,
+    y: number,
+    frame: number,
+    facing = sideFacing(unit.owner),
+  ): void {
     const px = Math.round(x);
     const py = Math.round(y);
     const look = unitLooks[unit.type]!;
@@ -188,10 +199,10 @@ export function createRenderer(
       draw(cache.get(look.shadow.sprite, 0, -1), px, py);
     }
     ctx.globalAlpha = unit.dived ? DIVED_ALPHA : 1;
-    // Sprites are authored facing right; odd player slots face left. Units that
-    // have acted hold still on their first frame.
+    // Sprites are authored facing right. Units that have acted hold still on
+    // their first frame.
     const image = cache.get(look.sprite, acted ? 0 : frame, unit.owner, acted);
-    draw(image, px, py - lift, (unit.owner & 1) === 1);
+    draw(image, px, py - lift, facing < 0);
     ctx.globalAlpha = 1;
     if (unit.dived && sprite.submerged !== undefined) {
       draw(cache.get(sprite.submerged, frame, -1), px, py);
@@ -271,7 +282,8 @@ export function createRenderer(
 
     if (current.kind === 'slide') {
       const point = current.path.pointAt(current.travel.distanceAt(playback.elapsed), scratchPoint);
-      drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, frame);
+      const facing = travelFacing(point.facing, unit.owner);
+      drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, frame, facing);
       return;
     }
 
