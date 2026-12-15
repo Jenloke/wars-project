@@ -10,6 +10,7 @@ import {
   type UnitId,
 } from '@tactics/engine';
 import { GRID } from '@tactics/sprites';
+import { glideCamera, type Camera } from './camera';
 import {
   BUMP_MS,
   pathPoint,
@@ -326,6 +327,46 @@ export class Playback {
   private queue: Tween[] = [];
   private index = 0;
   private startedAt = 0;
+
+  /**
+   * The camera glide in progress: where it came from, when it started and how
+   * long it takes. The store holds where it is going, so it changes once.
+   */
+  private glideFrom: Camera | null = null;
+  private glideStart = 0;
+  private glideTime = 0;
+
+  /** Starts a glide from `from`, the camera as drawn now, to wherever the store's camera is. */
+  startGlide(from: Camera, now: number, duration: number): void {
+    if (duration > 0) {
+      this.glideFrom = from;
+      this.glideStart = now;
+      this.glideTime = duration;
+    } else {
+      this.glideFrom = null;
+    }
+  }
+
+  /** Ends any glide at once: the camera is then where the store says. */
+  stopGlide(): void {
+    this.glideFrom = null;
+  }
+
+  /** True while a glide is under way at `now`. */
+  gliding(now: number): boolean {
+    return this.glideFrom !== null && now - this.glideStart < this.glideTime;
+  }
+
+  /** The camera to draw at `now`, gliding toward `target`, the store's camera. */
+  cameraAt(target: Camera, now: number): Camera {
+    if (this.glideFrom === null) return target;
+    const progress = (now - this.glideStart) / this.glideTime;
+    if (progress >= 1) {
+      this.glideFrom = null;
+      return target;
+    }
+    return glideCamera(this.glideFrom, target, progress);
+  }
 
   get active(): boolean {
     return this.base !== null;

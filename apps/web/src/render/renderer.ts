@@ -14,7 +14,7 @@ import { GRID, type Sprite, type SpriteLibrary } from '@tactics/sprites';
 import { armiesOf } from '../session/armies';
 import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
-import { tileSize } from './camera';
+import { tileSize, type Camera } from './camera';
 import { uncoveredStrips } from './layerScroll';
 import { bobAt, easeInOut, pathPoint, sideFacing, strideFrame, travelFacing } from './motion';
 import type { Playback } from './playback';
@@ -45,6 +45,8 @@ export interface Scene {
   readonly state: GameState;
   readonly ui: UiState;
   readonly playback: Playback;
+  /** The camera to draw with: the store's, or part-way through a glide toward it. */
+  readonly camera: Camera;
   /** Milliseconds, from `requestAnimationFrame`. */
   readonly time: number;
 }
@@ -596,10 +598,10 @@ export function createRenderer(
   }
 
   function render(scene: Scene): void {
-    const { ui, playback, time } = scene;
+    const { ui, playback, camera, time } = scene;
     const animating = playback.base !== null;
     const state = playback.base ?? scene.state;
-    const { camera, viewport } = ui;
+    const { viewport } = ui;
     const { width, height } = state;
     background = BACKGROUNDS[ui.theme];
 

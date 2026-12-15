@@ -87,6 +87,30 @@ export function zoomAt(camera: Camera, zoom: number, anchorX: number, anchorY: n
   };
 }
 
+/**
+ * Scrolls the least distance needed to bring the world rectangle from
+ * `(left, top)` to `(right, bottom)`, in device pixels, into the uncovered view.
+ * Returns `camera` itself if it is already in view.
+ */
+function panToRect(
+  camera: Camera,
+  viewport: Viewport,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): Camera {
+  const insets = viewport.insets ?? NO_INSETS;
+  let { x, y } = camera;
+  if (left < x + insets.left) x = left - insets.left;
+  else if (right > x + viewport.width - insets.right) x = right - viewport.width + insets.right;
+  if (top < y + insets.top) y = top - insets.top;
+  else if (bottom > y + viewport.height - insets.bottom) {
+    y = bottom - viewport.height + insets.bottom;
+  }
+  return x === camera.x && y === camera.y ? camera : { ...camera, x, y };
+}
+
 /** Scrolls the least distance needed to bring a tile fully into the uncovered view. */
 export function panToTile(
   camera: Camera,
@@ -95,19 +119,45 @@ export function panToTile(
   mapWidth: number,
 ): Camera {
   const size = tileSize(camera, viewport);
-  const insets = viewport.insets ?? NO_INSETS;
   const left = (tile % mapWidth) * size;
   const top = Math.floor(tile / mapWidth) * size;
-  let { x, y } = camera;
-  if (left < x + insets.left) x = left - insets.left;
-  else if (left + size > x + viewport.width - insets.right) {
-    x = left + size - viewport.width + insets.right;
-  }
-  if (top < y + insets.top) y = top - insets.top;
-  else if (top + size > y + viewport.height - insets.bottom) {
-    y = top + size - viewport.height + insets.bottom;
-  }
-  return { ...camera, x, y };
+  return panToRect(camera, viewport, left, top, left + size, top + size);
+}
+
+/**
+ * Where to look to follow a move from tile `from` to tile `to`: the least
+ * scroll that shows both ends, when they fit in the uncovered view together,
+ * else the least that shows `to`. Returns `camera` itself when no scroll is needed.
+ */
+export function followMove(
+  camera: Camera,
+  viewport: Viewport,
+  from: TileIndex,
+  to: TileIndex,
+  mapWidth: number,
+): Camera {
+  const size = tileSize(camera, viewport);
+  const insets = viewport.insets ?? NO_INSETS;
+  const x0 = Math.min(from % mapWidth, to % mapWidth) * size;
+  const y0 = Math.min(Math.floor(from / mapWidth), Math.floor(to / mapWidth)) * size;
+  const x1 = (Math.max(from % mapWidth, to % mapWidth) + 1) * size;
+  const y1 = (Math.max(Math.floor(from / mapWidth), Math.floor(to / mapWidth)) + 1) * size;
+  const fits =
+    x1 - x0 <= viewport.width - insets.left - insets.right &&
+    y1 - y0 <= viewport.height - insets.top - insets.bottom;
+  return fits
+    ? panToRect(camera, viewport, x0, y0, x1, y1)
+    : panToTile(camera, viewport, to, mapWidth);
+}
+
+/**
+ * The camera `progress` (0 to 1) of the way through a glide from `from` to
+ * `to`, easing in and out. A glide only pans: if the zoom differs it is `to`.
+ */
+export function glideCamera(from: Camera, to: Camera, progress: number): Camera {
+  if (progress >= 1 || from.zoom !== to.zoom) return to;
+  const p = progress <= 0 ? 0 : (1 - Math.cos(Math.PI * progress)) / 2;
+  return { zoom: to.zoom, x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
 }
 
 /** Tile under a point given in device pixels relative to the canvas, or `NO_TILE`. */

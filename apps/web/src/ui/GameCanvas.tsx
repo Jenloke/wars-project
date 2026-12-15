@@ -132,18 +132,25 @@ export function GameCanvas() {
     }
     const overlay = DEV_TOOLS && renderer !== null ? startDevOverlay(renderer) : null;
     let lastIdleFrame = -1;
+    let wasGliding = false;
     const frame = (time: number) => {
       const wasAnimating = playback.active;
       const animating = playback.update(time);
       if (wasAnimating && !animating) useUiStore.setState({ animating: false });
       const idleFrame = idleFrameAt(time);
-      const drew = dirty || animating || wasAnimating || idleFrame !== lastIdleFrame;
+      // A glide draws every frame until it has arrived, and once more on arrival.
+      const gliding = playback.gliding(time);
+      const drew =
+        dirty || animating || wasAnimating || gliding || wasGliding || idleFrame !== lastIdleFrame;
+      wasGliding = gliding;
       let drawMs = 0;
       if (drew) {
         dirty = false;
         lastIdleFrame = idleFrame;
         const started = performance.now();
-        renderer?.render({ state: session.getState(), ui: useUiStore.getState(), playback, time });
+        const ui = useUiStore.getState();
+        const camera = playback.cameraAt(ui.camera, time);
+        renderer?.render({ state: session.getState(), ui, playback, camera, time });
         drawMs = performance.now() - started;
       }
       overlay?.frame(time, drew, drawMs);
