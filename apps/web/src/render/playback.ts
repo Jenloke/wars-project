@@ -5,13 +5,13 @@ import {
   type CompiledRuleset,
   type GameEvent,
   type GameState,
+  type PlayerIndex,
   type TileIndex,
   type UnitId,
 } from '@tactics/engine';
 import { GRID } from '@tactics/sprites';
 import {
   BUMP_MS,
-  HOP_MS,
   pathPoint,
   PUFF_MS,
   sideFacing,
@@ -62,7 +62,30 @@ export type Tween =
       readonly facing: number;
       readonly duration: number;
     }
-  | { readonly kind: 'hop'; readonly unit: UnitId; readonly duration: number }
+  | {
+      /** A capturer hops twice as the gauge over its building fills. */
+      readonly kind: 'capture';
+      readonly unit: UnitId;
+      readonly at: TileIndex;
+      /** Capture points remaining before and after, out of the ruleset's `capturePoints`. */
+      readonly from: number;
+      readonly to: number;
+      /** The capturer's owner, whose colours the gauge fills in. */
+      readonly owner: PlayerIndex;
+      /** Height of the hops, in grid units; 0 with reduced motion. */
+      readonly hop: number;
+      readonly duration: number;
+    }
+  | {
+      /** A captured building's colours wipe from its old owner to its new one. */
+      readonly kind: 'claim';
+      readonly at: TileIndex;
+      readonly from: PlayerIndex;
+      readonly to: PlayerIndex;
+      /** True for a burst over the building; off with reduced motion. */
+      readonly burst: boolean;
+      readonly duration: number;
+    }
   | {
       /** Units that have acted fade into the acted shade, all at once. */
       readonly kind: 'dim';
@@ -83,7 +106,7 @@ export interface PlayOptions {
   readonly ruleset: CompiledRuleset;
   /** Multiplies every duration: 1 at normal speed, 0.5 fast. 0 plays nothing. */
   readonly scale?: number | undefined;
-  /** Curves at bends and bobbing; off for reduced motion. */
+  /** Curves at bends, bobbing, hops and the capture burst; off for reduced motion. */
   readonly flourish?: boolean | undefined;
 }
 
@@ -135,6 +158,28 @@ function slide(
     to: tiles[tiles.length - 1]!,
     fadeIn,
     duration: motion.duration,
+  };
+}
+
+/** How high a capturer hops, in grid units. */
+const HOP_HEIGHT = 10;
+
+/**
+ * A capturer at `at` hops as the gauge fills from the points the building had
+ * left before the action to the `remaining` points after it.
+ */
+function capture(plan: Plan, unit: UnitId, at: TileIndex, remaining: number): Tween | null {
+  const capturer = plan.next.units[unit] ?? plan.previous.units[unit];
+  if (capturer === undefined) return null;
+  return {
+    kind: 'capture',
+    unit,
+    at,
+    from: plan.previous.capture[at]!,
+    to: remaining,
+    owner: capturer.owner,
+    hop: plan.flourish ? HOP_HEIGHT : 0,
+    duration: MOTION_TIMING.captureGauge * plan.scale,
   };
 }
 
@@ -233,13 +278,19 @@ function tweensFor(plan: Plan, events: readonly GameEvent[]): Tween[] {
         });
         break;
       case 'CaptureProgress':
-        add({ kind: 'hop', unit: event.unit, duration: HOP_MS * scale });
+        add(capture(plan, event.unit, event.at, event.remaining));
         break;
       case 'Captured': {
         const unit = next.occupant[event.at];
-        if (unit !== undefined && unit !== NO_UNIT) {
-          add({ kind: 'hop', unit, duration: HOP_MS * scale });
-        }
+        if (unit !== undefined && unit !== NO_UNIT) add(capture(plan, unit, event.at, 0));
+        add({
+          kind: 'claim',
+          at: event.at,
+          from: plan.previous.owner[event.at]!,
+          to: event.by,
+          burst: plan.flourish,
+          duration: MOTION_TIMING.colourWipe * scale,
+        });
         break;
       }
       case 'UnitDestroyed':
@@ -266,6 +317,8 @@ export class Playback {
   readonly settled = new Map<UnitId, TileIndex>();
   /** Units that have been destroyed, or have boarded or joined another, so far. */
   readonly hidden = new Set<UnitId>();
+  /** Buildings captured so far, and their new owners. */
+  readonly claimed = new Map<TileIndex, PlayerIndex>();
   current: Tween | null = null;
   /** Progress of `current`, 0..1. */
   progress = 0;
@@ -289,6 +342,7 @@ export class Playback {
     if (current === null) return false;
     switch (current.kind) {
       case 'puff':
+      case 'claim':
         return false;
       case 'dim':
         return current.units.includes(id);
@@ -329,6 +383,7 @@ export class Playback {
     this.queue = [];
     this.settled.clear();
     this.hidden.clear();
+    this.claimed.clear();
   }
 
   /** Stops drawing, keeping what played until the next action. */
@@ -371,6 +426,7 @@ export class Playback {
   private finish(tween: Tween): void {
     if (tween.kind === 'slide') this.settled.set(tween.unit, tween.to);
     else if (tween.kind === 'fadeInto') this.hidden.add(tween.unit);
+    else if (tween.kind === 'claim') this.claimed.set(tween.at, tween.to);
   }
 }
 

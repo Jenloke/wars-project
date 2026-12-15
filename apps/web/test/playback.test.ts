@@ -161,4 +161,78 @@ describe('playback', () => {
     expect(playback.tweens[1]).toMatchObject({ unit: infantry, into: partner, at: tile(7, 4) });
     expect(playback.tweens[2]).toMatchObject({ units: [partner], tiles: [tile(7, 4)] });
   });
+
+  /** The state with the infantry from (7, 2) standing on the neutral city at (6, 7). */
+  function onCity(capture?: number): GameState {
+    const infantry = unitAt(start, 7, 2);
+    const city = tile(6, 7);
+    const occupant = start.occupant.slice();
+    occupant[tile(7, 2)] = NO_UNIT;
+    occupant[city] = infantry;
+    const points = start.capture.slice();
+    if (capture !== undefined) points[city] = capture;
+    return {
+      ...start,
+      occupant,
+      capture: points,
+      units: { ...start.units, [infantry]: { ...start.units[infantry]!, pos: city } },
+    };
+  }
+
+  it('fills the capture gauge from the points the building had before', () => {
+    const state = onCity();
+    const infantry = unitAt(state, 6, 7);
+    const { playback, next } = play(state, { type: 'Capture', unit: infantry, path: [] });
+    expect(kinds(playback.tweens)).toEqual(['capture', 'dim']);
+    expect(playback.tweens[0]).toEqual({
+      kind: 'capture',
+      unit: infantry,
+      at: tile(6, 7),
+      from: ruleset.rules.capturePoints,
+      to: next.capture[tile(6, 7)],
+      owner: 0,
+      hop: expect.any(Number),
+      duration: MOTION_TIMING.captureGauge,
+    });
+    expect(next.capture[tile(6, 7)]).toBeLessThan(ruleset.rules.capturePoints);
+    expect(playback.draws(infantry)).toBe(true);
+  });
+
+  it('wipes a captured building from its old owner to its new one', () => {
+    const state = onCity(5);
+    const infantry = unitAt(state, 6, 7);
+    const { playback, next } = play(state, { type: 'Capture', unit: infantry, path: [] });
+    expect(kinds(playback.tweens)).toEqual(['capture', 'claim', 'dim']);
+    expect(playback.tweens[0]).toMatchObject({ from: 5, to: 0 });
+    expect(playback.tweens[1]).toEqual({
+      kind: 'claim',
+      at: tile(6, 7),
+      from: state.owner[tile(6, 7)],
+      to: 0,
+      burst: true,
+      duration: MOTION_TIMING.colourWipe,
+    });
+    expect(next.owner[tile(6, 7)]).toBe(0);
+    // The building shows its new owner from the end of the wipe to the end of the playback.
+    const [gauge, claim] = playback.tweens;
+    playback.update(gauge!.duration + claim!.duration + 1);
+    expect(playback.current?.kind).toBe('dim');
+    expect(playback.claimed.get(tile(6, 7))).toBe(0);
+  });
+
+  it('moves, then captures, then fades', () => {
+    const infantry = unitAt(start, 7, 2);
+    const state = onCity();
+    // Back to (6, 6), one step from the city.
+    const occupant = state.occupant.slice();
+    occupant[tile(6, 7)] = NO_UNIT;
+    occupant[tile(6, 6)] = infantry;
+    const before: GameState = {
+      ...state,
+      occupant,
+      units: { ...state.units, [infantry]: { ...state.units[infantry]!, pos: tile(6, 6) } },
+    };
+    const { playback } = play(before, { type: 'Capture', unit: infantry, path: [tile(6, 7)] });
+    expect(kinds(playback.tweens)).toEqual(['slide', 'settle', 'capture', 'dim']);
+  });
 });

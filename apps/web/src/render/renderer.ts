@@ -16,7 +16,7 @@ import type { UiState } from '../store/uiStore';
 import type { Theme } from '../ui/theme';
 import { tileSize } from './camera';
 import { uncoveredStrips } from './layerScroll';
-import { bobAt, pathPoint, sideFacing, strideFrame, travelFacing } from './motion';
+import { bobAt, easeInOut, pathPoint, sideFacing, strideFrame, travelFacing } from './motion';
 import type { Playback } from './playback';
 import { SpriteCache, type CacheStats } from './spriteCache';
 import { compileSurfaces, planSurfaces, type SurfacePlan } from './surfacePlan';
@@ -104,6 +104,22 @@ interface UnitLook {
   readonly shadow: { readonly sprite: Sprite; readonly alpha: number } | undefined;
 }
 
+/** The leftmost and rightmost points of a sprite's first frame, in grid units. */
+function horizontalSpan(art: Sprite | undefined): {
+  readonly left: number;
+  readonly right: number;
+} {
+  let left = GRID;
+  let right = 0;
+  for (const polygon of art?.frames[0]!.polygons ?? []) {
+    for (let i = 0; i < polygon.points.length; i += 2) {
+      left = Math.min(left, polygon.points[i]!);
+      right = Math.max(right, polygon.points[i]!);
+    }
+  }
+  return left < right ? { left, right } : { left: 0, right: GRID };
+}
+
 export function createRenderer(
   canvas: HTMLCanvasElement,
   ruleset: CompiledRuleset,
@@ -138,7 +154,12 @@ export function createRenderer(
     ammo: library.get('ui.iconAmmo'),
     puff: library.get('fx.puff'),
     submerged: library.find('ui.submerged'),
+    gauge: library.find('ui.captureGauge'),
+    gaugeFill: library.find('ui.captureGaugeFill'),
+    burst: library.find('fx.capture'),
   };
+  // The gauge fills across the width its fill is drawn over, whatever the art.
+  const gaugeSpan = horizontalSpan(sprite.gaugeFill);
   const hpDigits: (Sprite | undefined)[] = [];
   for (let pips = 0; pips < maxPips(ruleset); pips++) hpDigits.push(library.find(`ui.hp.${pips}`));
   const pathPieces: (Sprite | undefined)[] = [];
@@ -328,6 +349,17 @@ export function createRenderer(
       );
       return;
     }
+    if (current.kind === 'claim') {
+      if (!current.burst || sprite.burst === undefined) return;
+      const frames = sprite.burst.frames.length;
+      const step = Math.min(frames - 1, Math.floor(progress * frames));
+      draw(
+        cache.get(sprite.burst, step, current.to),
+        tileLeft(current.at, width),
+        tileTop(current.at, width),
+      );
+      return;
+    }
     if (current.kind === 'dim') {
       for (let i = 0; i < current.units.length; i++) {
         const unit = state.units[current.units[i]!];
@@ -407,21 +439,76 @@ export function createRenderer(
         );
         return;
       }
-      case 'hop': {
-        const swing = Math.sin(Math.PI * progress);
-        const at = playback.settled.get(current.unit) ?? unit.pos;
-        if (at !== NO_TILE) {
-          drawUnit(
-            state,
-            unit,
-            tileLeft(at, width),
-            tileTop(at, width) - swing * tile * 0.25,
-            frame,
-          );
-        }
+      case 'capture': {
+        // Two hops while the gauge fills, eased, in the capturer's colours.
+        const posed = atRest(unit);
+        posed.rise = current.hop * Math.abs(Math.sin(2 * Math.PI * progress));
+        const x = tileLeft(current.at, width);
+        const y = tileTop(current.at, width);
+        drawUnit(state, unit, x, y, frame, posed);
+        const points = ruleset.rules.capturePoints;
+        const from = 1 - current.from / points;
+        const to = 1 - current.to / points;
+        drawGauge(x, y, from + (to - from) * easeInOut(progress), current.owner);
         return;
       }
     }
+  }
+
+  /** The capture gauge over the tile at `(x, y)`, filled to `fill` (0 to 1) in `owner`'s colours. */
+  function drawGauge(x: number, y: number, fill: number, owner: number): void {
+    if (sprite.gauge === undefined || sprite.gaugeFill === undefined) return;
+    const px = Math.round(x);
+    const py = Math.round(y);
+    draw(cache.get(sprite.gauge, 0, -1), px, py);
+    const left = px + Math.round((gaugeSpan.left * tile) / GRID);
+    const right = px + Math.round((gaugeSpan.right * tile) / GRID);
+    const width = Math.round((right - left) * Math.max(0, Math.min(1, fill)));
+    if (width <= 0) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, py, width, tile);
+    ctx.clip();
+    draw(cache.get(sprite.gaugeFill, 0, owner), px, py);
+    ctx.restore();
+  }
+
+  /**
+   * Buildings changing hands: over the layer, which still shows the old owner,
+   * the building is drawn in its new owner's colours up to `fraction` of its
+   * height from the bottom, its whole height for one already claimed.
+   */
+  function drawClaims(state: GameState, playback: Playback): void {
+    for (const [at, owner] of playback.claimed) drawClaim(state, at, owner, 1);
+    const current = playback.current;
+    if (current?.kind === 'claim') {
+      drawClaim(state, current.at, current.to, easeInOut(playback.progress));
+    }
+  }
+
+  function drawClaim(state: GameState, at: TileIndex, owner: number, fraction: number): void {
+    const object = plan?.object[at];
+    if (plan === null || object === undefined || fraction <= 0) return;
+    const { width } = state;
+    const x = tileLeft(at, width);
+    const bottom = tileTop(at, width) + tile;
+    const image = cache.get(object, 0, owner);
+    const shown = Math.round(image.height * fraction);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, bottom - shown, tile, shown);
+    ctx.clip();
+    ctx.drawImage(image, x, bottom - image.height);
+    // Tall objects in the rows below reach up over this one: put them back on top.
+    for (let rows = 1; rows * GRID < plan.tallest; rows++) {
+      const below = at + rows * width;
+      if (below >= plan.object.length) break;
+      const reaching = plan.object[below];
+      if (reaching === undefined || reaching.frames[0]!.height <= rows * GRID) continue;
+      const tall = cache.get(reaching, 0, plan.owner[below] ?? -1);
+      ctx.drawImage(tall, x, bottom + rows * tile - tall.height);
+    }
+    ctx.restore();
   }
 
   /** Redraws the terrain layer if anything it depends on has changed. */
@@ -545,8 +632,9 @@ export function createRenderer(
     updateLayer(state, { x0, y0, x1, y1 });
     ctx.drawImage(layer, 0, 0);
 
-    // Layer 2: range, targets and the path arrow.
-    if (!animating) drawOverlays(state, ui);
+    // Layer 2: buildings changing hands while animating; else range, targets and the path arrow.
+    if (animating) drawClaims(state, playback);
+    else drawOverlays(state, ui);
 
     // Layer 3: units. Once a move is confirmed the unit is shown at its destination.
     const frame = idleFrameAt(time);

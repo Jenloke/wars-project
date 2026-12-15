@@ -8,8 +8,6 @@ import type { TileIndex } from '@tactics/engine';
 
 /** An attacker lunges at its target and back. */
 export const BUMP_MS = 180;
-/** A capturer hops on its building. */
-export const HOP_MS = 260;
 /** A destroyed unit goes up in smoke. */
 export const PUFF_MS = 320;
 
@@ -350,4 +348,10 @@ export function bobAt(
   style: { readonly bob: number; readonly stride: number },
 ): number {
   return style.bob * pace * Math.abs(Math.sin((Math.PI * distance) / style.stride));
+}
+
+/** Smooth start and stop: 0 at 0, 1 at 1, level at both ends. */
+export function easeInOut(progress: number): number {
+  const p = Math.max(0, Math.min(1, progress));
+  return (1 - Math.cos(Math.PI * p)) / 2;
 }
