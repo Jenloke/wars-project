@@ -22,6 +22,7 @@ import { clampCamera, panToTile, zoomAt, type Camera } from '../render/camera';
 import { playback } from '../render/playback';
 import { autosave, ruleset, session, setGameAside } from '../session/game';
 import { IDLE_SELECTION, useUiStore, type DialogKind } from '../store/uiStore';
+import { currentMotion } from '../ui/motion';
 
 /**
  * The select -> move -> act flow. Every function here reads the game state and
@@ -115,8 +116,20 @@ export function glideTo(next: Camera): void {
   const { camera } = useUiStore.getState();
   if (next.x === camera.x && next.y === camera.y && next.zoom === camera.zoom) return;
   const now = performance.now();
-  playback.startGlide(playback.cameraAt(camera, now), now, MOTION_TIMING.glide);
+  // Reduced motion and animation off move the camera straight there.
+  const { scale, flourish } = currentMotion();
+  const duration = flourish ? MOTION_TIMING.glide * scale : 0;
+  playback.startGlide(playback.cameraAt(camera, now), now, duration);
   useUiStore.setState({ camera: next });
+}
+
+/**
+ * Skips the action playing on the board to its end, and any glide, so the
+ * board shows the game as it now stands and orders, or the computer, can go on.
+ */
+export function skipAnimation(): void {
+  playback.finish();
+  if (useUiStore.getState().animating) useUiStore.setState({ animating: false });
 }
 
 /** The camera as drawn now, ending any glide, for a drag or zoom to start from. */

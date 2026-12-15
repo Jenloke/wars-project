@@ -4,10 +4,12 @@ import { App } from './App';
 import { DEV_TOOLS } from './devTools';
 import './styles.css';
 import { startFavicon } from './ui/favicon';
+import { startMotion } from './ui/motion';
 import { startTheme } from './ui/theme';
 
 // Before the first render, so the page never flashes in the other theme.
 startTheme();
+startMotion();
 startFavicon();
 
 // `?devmap=showcase` opens a developer map instead of the main menu. Imported

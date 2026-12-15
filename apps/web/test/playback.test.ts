@@ -235,4 +235,86 @@ describe('playback', () => {
     const { playback } = play(before, { type: 'Capture', unit: infantry, path: [tile(6, 7)] });
     expect(kinds(playback.tweens)).toEqual(['slide', 'settle', 'capture', 'dim']);
   });
+
+  /** Every action the tests above play, from their states. */
+  function actions(): [GameState, Action][] {
+    const infantry = unitAt(start, 7, 2);
+    const boarded = play(start, {
+      type: 'Load',
+      unit: infantry,
+      path: [tile(7, 3), tile(7, 4), tile(6, 4)],
+    }).next;
+    return [
+      [start, reconMove()],
+      [start, { type: 'Load', unit: infantry, path: [tile(7, 3), tile(7, 4), tile(6, 4)] }],
+      [
+        boarded,
+        {
+          type: 'Unload',
+          unit: unitAt(boarded, 6, 4),
+          path: [],
+          drops: [{ cargo: infantry, to: tile(6, 5) }],
+        },
+      ],
+      [onCity(), { type: 'Capture', unit: infantry, path: [] }],
+      [onCity(5), { type: 'Capture', unit: infantry, path: [] }],
+    ];
+  }
+
+  it('skips to the same end as playing through: settled, hidden and captured', () => {
+    for (const [state, action] of actions()) {
+      const played = play(state, action).playback;
+      const total = played.tweens.reduce((sum, tween) => sum + tween.duration, 0);
+      expect(played.update(total + 1)).toBe(false);
+
+      for (const skipAt of [0, total / 3, total - 1]) {
+        const skipped = play(state, action).playback;
+        skipped.update(skipAt);
+        skipped.finish();
+        expect(skipped.active, action.type).toBe(false);
+        expect(skipped.current).toBeNull();
+        expect([...skipped.settled], action.type).toEqual([...played.settled]);
+        expect([...skipped.hidden], action.type).toEqual([...played.hidden]);
+        expect([...skipped.claimed], action.type).toEqual([...played.claimed]);
+      }
+    }
+  });
+
+  it('plays nothing when animation is off', () => {
+    for (const [state, action] of actions()) {
+      const { playback } = play(state, action, { scale: 0 });
+      expect(playback.active).toBe(false);
+      expect(playback.tweens).toHaveLength(0);
+    }
+  });
+
+  it('halves every duration when fast', () => {
+    for (const [state, action] of actions()) {
+      const normal = play(state, action).playback.tweens;
+      const fast = play(state, action, { scale: 0.5 }).playback.tweens;
+      expect(kinds(fast)).toEqual(kinds(normal));
+      fast.forEach((tween, i) => expect(tween.duration).toBeCloseTo(normal[i]!.duration / 2, 9));
+    }
+  });
+
+  it('plays reduced motion square round bends, with no bob, settle, hop or burst', () => {
+    const { playback } = play(start, reconMove(), { scale: 0.5, flourish: false });
+    expect(kinds(playback.tweens)).toEqual(['slide', 'dim']);
+    const slide = playback.tweens[0]!;
+    if (slide.kind !== 'slide') return;
+    // Four steps on the grid, with no corner cut.
+    expect(slide.path.length).toBe(5);
+    expect(slide.style).toMatchObject({ corner: 0, bob: 0 });
+
+    const infantry = unitAt(onCity(5), 6, 7);
+    const captured = play(
+      onCity(5),
+      { type: 'Capture', unit: infantry, path: [] },
+      {
+        flourish: false,
+      },
+    ).playback.tweens;
+    expect(captured[0]).toMatchObject({ kind: 'capture', hop: 0 });
+    expect(captured[1]).toMatchObject({ kind: 'claim', burst: false });
+  });
 });

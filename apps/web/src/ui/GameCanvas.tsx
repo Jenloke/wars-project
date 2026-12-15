@@ -2,13 +2,22 @@ import { NO_TILE, type GameEvent, type TileIndex } from '@tactics/engine';
 import { sprites } from '@tactics/sprites';
 import { useEffect, useRef, useState } from 'react';
 import { DEV_TOOLS } from '../devTools';
-import { cancel, clickTile, glideTo, moveCursor, panBy, zoomBy } from '../input/interaction';
+import {
+  cancel,
+  clickTile,
+  glideTo,
+  moveCursor,
+  panBy,
+  skipAnimation,
+  zoomBy,
+} from '../input/interaction';
 import { clampCamera, followMove, tileAtPoint } from '../render/camera';
 import { startDevOverlay } from '../render/devOverlay';
 import { playback } from '../render/playback';
 import { createRenderer, idleFrameAt, type Renderer } from '../render/renderer';
 import { ruleset, session } from '../session/game';
 import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
+import { currentMotion } from './motion';
 
 /** Pointer travel, in CSS pixels, before a press becomes a pan instead of a click. */
 const DRAG_THRESHOLD = 6;
@@ -116,7 +125,7 @@ export function GameCanvas() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     const unsubscribeEvents = session.onEvents((previous, next, events) => {
       if (pageVisible()) {
-        playback.play(previous, next, events, performance.now(), { ruleset });
+        playback.play(previous, next, events, performance.now(), { ruleset, ...currentMotion() });
         if (playback.active) useUiStore.setState({ animating: true });
       }
 
@@ -238,7 +247,9 @@ export function GameCanvas() {
       pressed = false;
       canvas.releasePointerCapture(event.pointerId);
       if (dragging) return;
-      if (event.button === 2) cancel();
+      // A click while an action plays skips to its end.
+      if (useUiStore.getState().animating) skipAnimation();
+      else if (event.button === 2) cancel();
       else if (event.button === 0) clickTile(tileUnder(event));
     };
     const onPointerCancel = () => {

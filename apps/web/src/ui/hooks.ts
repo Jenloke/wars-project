@@ -5,6 +5,7 @@ import {
   cancel,
   confirm,
   openMapMenu,
+  skipAnimation,
   stepCursor,
   zoomBy,
 } from '../input/interaction';
@@ -35,6 +36,12 @@ export function useKeyboardControls(): void {
       // The modal dialog handles its own keys, including Escape.
       if (useUiStore.getState().dialogOpen) return;
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      // Enter, Space or Escape while an action plays skips to its end.
+      if (useUiStore.getState().animating && (key === 'Enter' || key === ' ' || key === 'Escape')) {
+        event.preventDefault();
+        skipAnimation();
+        return;
+      }
 
       if (key === 'Escape' || key === 'x' || key === 'Backspace') {
         event.preventDefault();

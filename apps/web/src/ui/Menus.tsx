@@ -17,6 +17,8 @@ import { useUiStore } from '../store/uiStore';
 import { useGameState } from './hooks';
 import type { IconName } from './icons';
 import { Menu, type MenuItem } from './Menu';
+import { cycleMotion, MOTION_LABELS } from './motion';
+import { MOTION_ICONS } from './MotionButton';
 import { unitArt } from './spriteArt';
 import { Icon, SpriteSvg } from './SpriteSvg';
 
@@ -108,6 +110,7 @@ function BuildMenu() {
 
 function MapMenu() {
   const state = useGameState();
+  const motion = useUiStore((ui) => ui.motion);
   const power = ruleset.commanders[state.players[state.activePlayer]!.commander]!.power;
   const items: MenuItem[] = [];
   if (power !== null && canActivatePower(ruleset, state)) {
@@ -126,6 +129,12 @@ function MapMenu() {
       label: 'New game…',
       icon: <Icon name="newGame" />,
       onSelect: openNewGameDialog,
+    },
+    {
+      key: 'motion',
+      label: MOTION_LABELS[motion],
+      icon: <Icon name={MOTION_ICONS[motion]} />,
+      onSelect: cycleMotion,
     },
     {
       key: 'mainMenu',

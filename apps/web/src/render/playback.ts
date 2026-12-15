@@ -441,7 +441,7 @@ export class Playback {
         this.progress = elapsed / this.current.duration;
         return true;
       }
-      this.finish(this.current);
+      this.complete(this.current);
       if (this.index + 1 >= this.queue.length) {
         this.end();
         return false;
@@ -464,7 +464,24 @@ export class Playback {
     if (this.current.kind === 'puff') this.hidden.add(this.current.unit);
   }
 
-  private finish(tween: Tween): void {
+  /**
+   * Skips to the end: applies what every tween still to play leaves behind
+   * (units settled where they stop, units gone, buildings in new colours), as
+   * playing to the end would, and stops drawing. The glide ends too.
+   */
+  finish(): void {
+    this.glideFrom = null;
+    if (this.current === null) return;
+    for (let i = this.index; i < this.queue.length; i++) {
+      const tween = this.queue[i]!;
+      if (tween.kind === 'puff') this.hidden.add(tween.unit);
+      this.complete(tween);
+    }
+    this.end();
+  }
+
+  /** What a tween leaves behind once it has played. */
+  private complete(tween: Tween): void {
     if (tween.kind === 'slide') this.settled.set(tween.unit, tween.to);
     else if (tween.kind === 'fadeInto') this.hidden.add(tween.unit);
     else if (tween.kind === 'claim') this.claimed.set(tween.at, tween.to);

@@ -12,6 +12,7 @@ import { Portrait } from './Portrait';
 import { PowerGauge } from './PowerGauge';
 import { sideStats } from './sides';
 import { Icon } from './SpriteSvg';
+import { MotionButton } from './MotionButton';
 import { ThemeButton } from './ThemeButton';
 
 const HINTS: Readonly<Record<Mode, string>> = {
@@ -196,6 +197,7 @@ function Toolbar({ canOrder }: { canOrder: boolean }) {
           <Icon name="zoomIn" />
         </button>
         <ThemeButton />
+        <MotionButton />
         <button
           type="button"
           className="tool"

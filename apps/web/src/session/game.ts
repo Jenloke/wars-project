@@ -12,6 +12,7 @@ import {
   type SlotSummary,
 } from '../saves/saveStore';
 import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
+import { currentMotion } from '../ui/motion';
 import { AiController } from './aiController';
 import { GameSession, newGameRecord, type ControllerFactory } from './gameSession';
 import { LocalController } from './localController';
@@ -73,6 +74,7 @@ const controllers: ControllerFactory = (player) =>
     ? new AiController({
         ready: boardReady,
         watched: pageVisible,
+        pace: () => currentMotion().scale,
         profile: profileFor(player.aiStyle),
       })
     : new LocalController();
