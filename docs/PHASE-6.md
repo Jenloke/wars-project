@@ -1,10 +1,10 @@
 # Phase 6: Map art and animation
 
-Status: **6.1 built, awaiting approval; 6.2 not started.** Written against `main` at
-`dba319b`, after phase 5 and the computer opponent work. This is the working plan for the
-phase. As each part is built, what
-it describes moves into [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md), and
-this file keeps only what is still to do.
+Status: **6.1 approved; 6.2 built, awaiting approval.** Written against `main` at
+`dba319b`, after phase 5 and the computer opponent work. This was the working plan for the
+phase. As each part was built, what it describes moved into
+[ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md), and this file keeps the
+measurements, what differs from the plan and what is still to do.
 
 Phase 6 has two parts. Each has its own branch, hand-over, approval and tag:
 
@@ -72,15 +72,15 @@ make both checkable. Before changing any drawing:
    `pnpm --filter @tactics/web preview`), on a mid-range laptop. A development server is too
    slow to measure.
 
-| Measure                                                                  | Baseline               | After 6.1                        | After 6.2 | Budget                 |
-| ------------------------------------------------------------------------ | ---------------------- | -------------------------------- | --------- | ---------------------- |
-| Worst frame while dragging the showcase map, zoom 1, 100%                | 4.3 ms                 | 5.2 ms                           |           | ≤ 16.7 ms              |
-| Worst frame while dragging the showcase map, zoom 2, 150%                | 2.5 ms                 | 7.2 ms                           |           | ≤ 16.7 ms              |
-| Full terrain layer redraw, showcase map, zoom 2                          | 1.8 ms                 | 2.2 ms                           |           | ≤ 8 ms                 |
-| Sprite cache after 10 computer-vs-computer days on Tern Reach, zoom 1    | 0.78 MB in 89 canvases | 1.09 MB in 123 canvases (1.40 ×) |           | 6.1: ≤ 1.5 × baseline  |
-| Sprite cache after the same game at zoom 2                               | 3.13 MB in 89 canvases | 4.36 MB in 123 canvases (1.39 ×) |           | 6.2: ≤ 1.1 × after 6.1 |
-| JS heap after garbage collection, same game                              | 5.4 MB                 | 5.7 MB (1.06 ×)                  |           | ≤ 1.1 × baseline       |
-| Worst frame during a 10-tile move and during a capture, showcase, zoom 2 | n/a                    | n/a                              |           | ≤ 16.7 ms              |
+| Measure                                                                  | Baseline               | After 6.1                        | After 6.2                        | Budget                 |
+| ------------------------------------------------------------------------ | ---------------------- | -------------------------------- | -------------------------------- | ---------------------- |
+| Worst frame while dragging the showcase map, zoom 1, 100%                | 4.3 ms                 | 5.2 ms                           | 2.3 ms                           | ≤ 16.7 ms              |
+| Worst frame while dragging the showcase map, zoom 2, 150%                | 2.5 ms                 | 7.2 ms                           | 4.3 ms                           | ≤ 16.7 ms              |
+| Full terrain layer redraw, showcase map, zoom 2                          | 1.8 ms                 | 2.2 ms                           | 1.5 ms                           | ≤ 8 ms                 |
+| Sprite cache after 10 computer-vs-computer days on Tern Reach, zoom 1    | 0.78 MB in 89 canvases | 1.09 MB in 123 canvases (1.40 ×) | 1.14 MB in 129 canvases (1.05 ×) | 6.1: ≤ 1.5 × baseline  |
+| Sprite cache after the same game at zoom 2                               | 3.13 MB in 89 canvases | 4.36 MB in 123 canvases (1.39 ×) | 4.61 MB in 130 canvases (1.06 ×) | 6.2: ≤ 1.1 × after 6.1 |
+| JS heap after garbage collection, same game                              | 5.4 MB                 | 5.7 MB (1.06 ×)                  | 5.9 MB (1.09 ×)                  | ≤ 1.1 × baseline       |
+| Worst frame during a 10-tile move and during a capture, showcase, zoom 2 | n/a                    | n/a                              | 1.1 ms and 1.9 ms                | ≤ 16.7 ms              |
 
 6.1 may grow the sprite cache because it draws more pieces per tile. 6.2 may grow it only a
 little: it adds a handful of sprites and otherwise reuses the canvases that already exist.
@@ -111,10 +111,34 @@ How the numbers were taken:
   worst redraw at zoom 2 was 7.1 ms, the worst frame 8.4 ms at zoom 1 and 8.0 ms at zoom
   2, and one run at zoom 2 missed a refresh (a 33.4 ms gap). The cache grew by the surface
   pieces and the variants of water, grass and objects.
+- **After 6.2.** Taken the same way on the same machine, by a script driving headless
+  Chrome 159 through real mouse and keyboard input, on profile builds of this branch and
+  of `main` (6.1) served by `vite preview`, so each number has a 6.1 figure taken
+  alongside it. As for 6.1, the cache ratios in the table are to the column before and
+  the heap's to the baseline, as their budgets are. Against the 6.1 figures taken
+  alongside, the cache grew 1.07 × at zoom 1 (from 1.07 MB in 121 canvases) and 1.08 × at
+  zoom 2 (from 4.25 MB in 120), and the heap 1.03 × (from 5.7 MB). Frames: 6.1 alongside
+  gave 2.3 and 8.2 ms dragging, 1.4 ms for a whole redraw, and 0.9 and 1.7 ms for the move
+  and the capture; the drag spikes come and go between runs on both builds. Every frame
+  of every drag was shown on the next display refresh (a worst gap of 17.0 ms).
+  - No unit moves 10 tiles: the move is the fighter's 9-tile flight with two bends, the
+    longest on the showcase map, flown and confirmed from the keyboard. The capture is the
+    infantry walking onto the city at (6, 7) and taking it on its second day. Both worst
+    frames include the second before the action, cursor moves and glide included.
+  - Each game ran at normal speed in a new browser with an empty profile, so no other
+    page or autosave was in memory, with `Math.random` seeded as before; 6.1 played the
+    same game as its recorded run, within a canvas. 6.2 holds eight more canvases than
+    6.1 at zoom 1, its new art (the gauge, and its fill and the burst in the capturing
+    sides' colours), and ten more at zoom 2, where the camera now frames whole moves, so
+    slightly different parts of the map pass through the view.
+  - Heap after garbage collection around a fighter flying out and back six times, ending
+    both turns each time, on the showcase map at zoom 2: 4.1 MB, then 4.5, 4.6, 4.7, 4.7,
+    4.7 and 4.8 MB, the same steps as 6.1 (4.0, then 4.4 to 4.7 MB). The growth is the
+    first use of the interface and the game's history, not the animation.
 
 ## 3. Phase 6.1: Map rendering (built)
 
-Built on `feat/render-map-art`, awaiting approval and the `phase-6.1` tag. The map is
+Built on `feat/render-map-art`, approved and merged (#14). The map is
 drawn from continuous grounds and covers on a corner grid, with transparent objects on
 them, smooth edges, contact shadows and a terrain layer that scrolls. What was built is
 described where it now lives:
@@ -148,266 +172,56 @@ Where the build differs from the plan:
   the repository: the files are ordinary SVG under the art rules, and nothing makes art
   at runtime.
 
-Still to do before the tag: approval.
+## 4. Phase 6.2: Movement and capture animation (built)
 
-## 4. Phase 6.2: Movement and capture animation
+Built on `feat/render-motion`, awaiting approval and the `phase-6.2` and `phase-6` tags.
+Units speed up, cruise and slow down along curved paths at their own pace, face the way
+they travel, step or roll, settle and fade into the acted shade; boarding, joining and
+unloading fade; captures fill a gauge and wipe the building into its new owner's colours
+with a burst; the camera glides to the computer's moves; and a speed setting (Normal,
+Fast, Off, following reduced motion) and skipping keep it out of the way. What was built is
+described where it now lives:
 
-### 4.1 How it moves now (`apps/web/src/render/playback.ts`)
+- ARCHITECTURE.md section 8 (animation art), section 9 (tweens, the camera glide, the
+  speed setting, input, layout) and section 11 (how a new unit moves);
+- TESTING.md sections 4.2 and 4.5 (rows marked 6.2) and the hand checks in section 6.
 
-- **Constant speed.** A slide moves at a constant 70 ms per tile, interpolated in straight
-  lines between tile centres. It starts and stops abruptly and turns at sharp right angles.
-- **Fixed facing.** A unit faces its side's way (odd slots face left) even while moving the
-  other way.
-- **Frozen gait.** The two idle frames keep flipping every 500 ms while the unit slides, so
-  it looks like a statue being pushed.
-- **One capture hop.** Both capture progress and a completed capture play the same 260 ms
-  hop. The building changes colour in one frame when the playback ends. Capture progress
-  shows only as an icon.
-- **Abrupt endings.** Boarding a transport or joining a unit ends with the unit vanishing.
-  The dimming after acting is instant.
-- **Camera jumps.** The camera jumps to each computer move (`panToTile` in
-  `ui/GameCanvas.tsx`).
-- **No control.** Animations block input until they end, with no way to skip them and no
-  speed setting.
+The battle animations, the attack bump and destroy puff, are unchanged.
 
-### 4.2 Target
+Where the build differs from the plan:
 
-- **Movement.** Units:
-  - speed up and slow down smoothly;
-  - take bends in a short curve;
-  - face the way they travel;
-  - step or roll in a way that suits how they move;
-  - settle when they stop, then fade into the acted shade.
-- **Capture** is a short on-map sequence. The capturer hops, a capture gauge over the
-  building fills, and on completion the building's colours wipe from the old owner to the
-  new one with a small burst.
-- **Camera.** It glides to the computer's moves instead of jumping.
-- **Speed.** A speed setting (Normal, Fast, Off) that respects reduced-motion preferences.
-  Clicking or pressing a key skips the animation in progress.
-- **Memory.** No noticeable increase: no new canvases per frame or per unit, and no new
-  frames of unit art.
+- **A one-tile move is always one curve.** Speeding up over 0.35 tile and slowing over 0.5
+  leave a one-tile move a little cruising, so moves of a tile or less use one smooth
+  curve instead, taking as long as the ramps would and peaking at 0.85 of cruising speed.
+- **Paths are measured in tiles**, not grid units: positions, distances and the corner
+  radius (`corner / 48`) all are, since speed is in tiles per second.
+- **No settle before boarding or joining**: the unit fades into the other unit instead,
+  keeping the way it arrived facing. A unit that waits where it stands still fades into
+  the acted shade, and unloaded units settle.
+- **Reduced motion also drops the settle dip and the capture hops**, as bobbing, besides
+  the bob, curves, glide and burst.
+- **Off removes the computer's pause** too (the pause scales by 0), though it still yields
+  to the page between moves. Skipping also ends a glide.
+- **The speed dial is in the toolbars as well** as the Command menu: beside the theme
+  switch in the game and on the main menu, since the Command menu cannot be opened while
+  the computer plays, so a computer-only game could not be sped up.
+- **Keyboard scrolling does not glide while choosing a target**, since the forecast bubble
+  is placed where the camera is going.
+- **The playback keeps what it played** (units settled, hidden and buildings claimed)
+  until the next action, instead of clearing it when it ends, so skipping can be checked
+  against playing through.
+- **The game over card did not wait**: it now waits for the board to finish animating
+  (`fix(ui)`).
+- **The glide time is in `MOTION_TIMING`** with the others, and scales with the setting.
+- **No cache limit** (step 12): the cache grew 5% at zoom 1 and 6% at zoom 2 over the 6.1
+  column (7% and 8% over 6.1 taken alongside), inside the 10% budget. The heap, at 1.09 ×
+  the baseline, is the closest to its budget; against 6.1 taken alongside it grew 3%.
+- **Visual checks were scripted** as well as done by hand: headless Chrome stepped through
+  slides, boarding, unloading and captures on a virtual clock, frame by frame. The scripts
+  are not in the repository.
 
-### 4.3 Design
-
-#### A. Motion data (`packages/content/src/visuals.ts`)
-
-```ts
-export interface MotionStyle {
-  /** Cruising speed, in tiles per second. */
-  readonly speed: number;
-  /** Radius of the curve at a bend, in grid units (0 to 24; 0 turns on the spot). */
-  readonly corner: number;
-  /** Height of the bob while moving, in grid units. */
-  readonly bob: number;
-  /** Distance per step, in tiles: one bob and one idle-frame swap. */
-  readonly stride: number;
-}
-```
-
-These are set by move type, with a default for unknown move types and overrides per unit in
-`unitVisuals`. Starting values, to be tuned by eye:
-
-| Move type   | speed | corner | bob | stride |
-| ----------- | ----- | ------ | --- | ------ |
-| foot, mech  | 10    | 8      | 1.5 | 0.5    |
-| tire        | 14    | 14     | 0.5 | 0.25   |
-| tread       | 12    | 12     | 0.5 | 0.25   |
-| air         | 14    | 20     | 1   | 1.5    |
-| sea, lander | 11    | 20     | 1   | 1.5    |
-| default     | 12    | 12     | 0.5 | 0.5    |
-
-Shared timing goes in one exported constant:
-
-| Setting                                      | Value                    |
-| -------------------------------------------- | ------------------------ |
-| Longest slide (longer paths speed up to fit) | 850 ms                   |
-| Speeding up                                  | over the first 0.35 tile |
-| Slowing down                                 | over the last 0.5 tile   |
-| Settle                                       | 120 ms                   |
-| Fade into the acted shade                    | 150 ms                   |
-| Capture gauge                                | 450 ms                   |
-| Colour wipe                                  | 350 ms                   |
-| Board, join and unload fades                 | 150 ms                   |
-
-Today a slide takes 70 ms per tile (about 14 tiles per second), so these values keep moves
-about as quick as now. The easing makes them feel smoother, not slower.
-
-#### B. Path and speed (`render/motion.ts`, new, pure, tested)
-
-- **Path.** The path is the line through the centres of its tiles, with each bend replaced
-  by a quarter circle of radius `corner`.
-  - The radius is at most half a tile, so the curve stays inside the bend tile and never
-    crosses a tile that is not on the path.
-  - The path is stored once per slide as a small `Float32Array` of segments and their
-    cumulative lengths.
-  - `pointAt(distance)` returns the position in grid units and the direction of travel.
-- **Speed.** `travel(length, style, cap)` returns the duration and
-  `distanceAt(time)`.
-  - Speed rises smoothly from rest to the cruising speed, holds, and falls smoothly back to
-    rest. A one-tile move never reaches cruising speed and is a single smooth curve.
-  - A path longer than the cap fits allows is driven faster, so no slide exceeds the
-    longest-slide time.
-  - The speed setting scales every duration: Fast halves it, and Off skips the tween.
-- **Placement.** Positions are rounded to whole device pixels when drawn, so movement stays
-  pixel-snapped.
-
-#### C. Drawing a moving unit
-
-- **Facing.** A unit faces the horizontal direction of travel. On vertical legs it keeps its
-  last facing. It turns back to its side's facing when it settles.
-  - Facing is transient and never stored. Mirroring is the existing horizontal flip, so it
-    costs nothing.
-- **Gait.** The idle frames swap once per `stride` of distance travelled, so feet do not
-  skate. The unit bobs `bob × |sin(π·d / stride)|` upwards. Foot units step, vehicles hum,
-  and ships and aircraft rise and fall slowly. No new frames are needed.
-  - A unit with `unit.<id>.move` frames uses them instead. That is a naming convention with
-    no shipped art, so art can be added later without code.
-- **Settle and dim.** On arrival the unit dips one grid unit and back over 120 ms. Then it
-  cross-fades to the acted shade over 150 ms, by drawing the normal copy and the shaded copy
-  with `globalAlpha`. Both copies are already cached.
-- **Shadows** from 6.1 move with the unit. An aircraft's shadow stays on the ground under
-  it.
-
-#### D. Boarding, joining and unloading
-
-- `Loaded` and `Joined`: after the slide, the unit fades out over 150 ms onto the transport
-  or the unit it joins, and that unit dips one grid unit.
-- `Unloaded`: the unit eases out of its transport and fades in over the first third of the
-  slide.
-- Today `Loaded` and `Joined` have no tween. Add them in `tweensFor`.
-
-#### E. Capture sequence
-
-The engine emits `CaptureProgress { unit, at, remaining }` and, on completion,
-`Captured { at, by }`. The playback reads the points before the action from its base state.
-Its tweens become:
-
-1. **`capture`** with `from` and `to` points remaining.
-   - The capturer hops twice.
-   - A capture gauge over the tile fills from `1 − from / capturePoints` to
-     `1 − to / capturePoints`, eased over 450 ms.
-   - Art: `ui.captureGauge` (the frame) and `ui.captureGaugeFill` (team placeholders, in the
-     capturer's colours), drawn clipped to the filled fraction.
-2. **`claim`** with the old owner and the new owner.
-   - The terrain layer still shows the old owner, because playback draws the state from
-     before the action.
-   - Over it, the building is drawn in the new owner's colours, clipped to a rectangle that
-     grows from the bottom of the sprite to its top (tall buildings included) over 350 ms.
-   - `fx.capture`, three new frames in team placeholders, bursts over the building.
-   - When the playback ends, the layer is re-planned with the new owner, which is exactly
-     what the wipe finished showing.
-3. **Settle and dim**, as for movement.
-
-A completed HQ capture ends the game. Check that the game over card waits for `animating`
-to be false. If it does not, make it wait.
-
-#### F. Camera glide
-
-- **The store holds the destination.** The store's camera stays where the camera is going.
-  The playback holds where it came from and when the glide started. The renderer draws with
-  the camera eased between the two over 250 ms.
-- **Why not animate the store.** Animating the store's camera would re-render every React
-  component that reads it on every frame. This way the store changes once.
-- **Cost.** Each glide frame only scrolls the terrain layer (built in 6.1, ARCHITECTURE.md
-  section 9), so it is cheap.
-- **What glides:**
-  - following the computer, which frames both ends of a move when they fit in the view,
-    else its destination;
-  - keyboard cursor moves that scroll the view.
-- **What stays direct:** dragging and wheel zoom. A zoom change cancels a glide.
-
-#### G. Speed setting and skip
-
-- **Setting.** `ui/motion.ts` is new and tested, like `ui/theme.ts`. It offers
-  `normal | fast | off`, stored in local storage. When nothing is stored, it follows
-  `prefers-reduced-motion`.
-- **Reduced motion.** Slides run at Fast speed with no bob, no curves, no glide and no
-  burst. The player can still choose Off.
-- **Where to change it.** An item in the Command menu (E) steps through the three settings,
-  with an icon per setting (`icon.motion*`, SVG).
-- **Computer pause.** The computer's pause between moves scales with the setting.
-- **Skip.** While `animating`, a click, Enter, Space or Esc calls `playback.finish()`. It
-  applies every remaining tween's end state at once (settled positions, hidden units, new
-  owners) and stops, so the computer is never left waiting. The existing rule that a hidden
-  page cuts animations short stays.
-
-#### H. Memory and frame budget
-
-- **No canvases per frame or per tween.**
-  - Motion uses whole-pixel translation, the horizontal flip and `globalAlpha`.
-  - The wipe uses `save`, `clip` and `restore`.
-  - The new art is a few small sprites: the gauge frame and fill, the three burst frames,
-    and the motion icons.
-- **No new cached copies of existing art.** The only one is a building in its new owner's
-  colours, which the board needs after the capture anyway.
-- **Allocation.** Allocations happen per action (the tween objects and one path table per
-  slide), not per frame. The draw loop reuses one scratch point. Check this with the
-  DevTools allocation timeline during a 10-tile move: no growth that survives garbage
-  collection.
-- **Cache size cap.** If the measurements after 6.2 break the 10% budget, add a byte limit to
-  `SpriteCache` with least-recently-used eviction (`perf(render)`). Otherwise leave it out,
-  because evicting terrain pieces would cost redraw time for nothing.
-
-### 4.4 Steps and commits (branch `feat/render-motion`)
-
-1. `feat(content)`: motion styles by move type, with defaults and per-unit overrides, plus
-   tests.
-2. `refactor(render)`: move tween timing into the pure motion module, with no visible change.
-   Add tests.
-3. `feat(render)`: ease slides along curved paths at each unit's speed.
-4. `feat(render)`: turn units to face the way they travel.
-5. `feat(render)`: step, roll and sway units as they move.
-6. `feat(render)`: settle units when they stop, and fade them into the acted shade.
-7. `feat(render)`: fade units into transports and into the units they join, and out when
-   they unload.
-8. `art(sprites)`: capture gauge, capture burst and motion setting icons.
-9. `feat(render)`: play captures as a filling gauge and a colour wipe.
-10. `feat(render)`: glide the camera between positions in the renderer. Then `feat(ui)`:
-    glide to the computer's moves and to keyboard scrolling.
-11. `feat(ui)`: the animation speed setting, with reduced-motion support and skipping.
-12. `perf(render)`: a byte limit for the sprite cache, only if section 2 shows the need.
-13. `docs(docs)`: ARCHITECTURE.md section 9 (tweens, camera, setting), TESTING.md rows, and
-    the measurements in this file.
-
-### 4.5 Tests
-
-Automated tests run in node. `playback.ts` and the new `motion.ts` use no DOM.
-
-| Requirement                                                                                                                                                                                                                            | File                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Motion styles: every shipped move type has one; unknown move types get the default; unit overrides win; corners are within half a tile                                                                                                 | `packages/content/test/content.test.ts` |
-| Speed profile: starts and ends at rest, never goes backwards, arrives exactly at its duration, never exceeds cruising speed, respects the longest-slide limit; a one-tile move still eases                                             | `apps/web/test/motion.test.ts`          |
-| Curved path: every point lies on a tile of the path; straight legs pass through tile centres; radius 0 gives the grid path exactly; length matches the segments                                                                        | `apps/web/test/motion.test.ts`          |
-| Facing: right on eastward legs, left on westward ones, unchanged on vertical ones; the side's facing once settled                                                                                                                      | `apps/web/test/motion.test.ts`          |
-| Gait: frames swap once per stride of distance; no bob at rest                                                                                                                                                                          | `apps/web/test/motion.test.ts`          |
-| Playback: a move gives slide, settle and dim; capture progress gives the gauge, with points from the state before; a completed capture gives the wipe from the old owner to the new; boarding and joining fade out; unloading fades in | `apps/web/test/playback.test.ts`        |
-| Skipping leaves the same settled and hidden units and owners as playing to the end; Off plays nothing; Fast halves every duration                                                                                                      | `apps/web/test/playback.test.ts`        |
-| Camera glide: eased, ends exactly on the target, no glide when the target is in view; following frames both ends of a move when they fit                                                                                               | `apps/web/test/camera.test.ts`          |
-| Speed setting: Normal by default, reduced with reduced motion; a stored choice is read back; junk falls back                                                                                                                           | `apps/web/test/motionSetting.test.ts`   |
-
-Checked by hand, using the showcase map, Twin Fords and Tern Reach, at Normal, Fast, Off and
-with reduced motion:
-
-- Every move type speeds up, cruises and slows down, and curves at bends without cutting
-  across tiles.
-- Units face the way they travel, and step, roll or sway as they move.
-- Units settle when they stop, then dim.
-- Boarding, joining and unloading fade.
-- Capture shows the gauge filling, then the colour wipe with the burst. An HQ capture shows
-  the wipe before the game over card.
-- The camera glides to the computer's moves. Dragging stays direct.
-- Skipping works mid-move and mid-capture. Hiding the tab mid-move still does not stall the
-  computer.
-- The frame and memory budgets in section 2 are met.
-
-### 4.6 Done when
-
-- Movement, boarding, joining, unloading and capture animate as above, at every speed
-  setting.
-- Battle animations are unchanged.
-- All the tests above pass, and the manual checks and budgets are met.
-- The docs are updated. Then hand over, and after approval tag `phase-6.2` and `phase-6` on
-  the same commit.
+Still to do before the tags: approval, and the hand checks in TESTING.md section 6 at
+100% and at a fractional display scale.
 
 ## 5. Later (not part of phase 6)
 
@@ -431,7 +245,8 @@ with reduced motion:
 
 **To confirm at approval.** Each has a recommendation; change any of them before work
 starts. 6.1 settled 1, 3 and 4 as recommended: smooth edges on the whole map with no
-toggle, tall art for mountain peaks only, and no tile grid.
+toggle, tall art for mountain peaks only, and no tile grid. 6.2 built 2 as recommended:
+curves of 8 to 14 grid units for soldiers and vehicles and 20 for ships and aircraft.
 
 1. **Smooth edges replace hard pixel edges on the whole map**, with no toggle. Recommended:
    yes. The interface is already smooth.

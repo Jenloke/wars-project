@@ -1,8 +1,8 @@
 # Architecture
 
-Status: **Phases 1 to 5 approved; phase 6.1 (map rendering) awaits approval.**
-Sections below describe the code as built. Phase 6.2 (movement and capture animation) is
-planned in [PHASE-6.md](PHASE-6.md) and not built yet.
+Status: **Phases 1 to 5 and 6.1 approved; phase 6.2 (movement and capture animation)
+awaits approval.** Sections below describe the code as built; [PHASE-6.md](PHASE-6.md)
+records how phase 6 was planned and measured.
 Commit conventions are in [COMMITS.md](COMMITS.md); test coverage is specified in
 [TESTING.md](TESTING.md).
 
@@ -918,6 +918,14 @@ Sprites are vector art all the way to the screen: there is no build step and no 
     (`ui/favicon.ts` writes it out as an SVG data URL at startup, so replacing the sprite
     changes both), and its backdrop is a whole map drawn from the same sprites as one SVG
     (section 9).
+12. **Animation art**: `fx.puff` is a destroyed unit's smoke, and `fx.capture` the burst
+    over a captured building, three frames in team placeholders, drawn in the new owner's
+    colours. `ui.captureGauge` is the frame of the bar over a building being captured and
+    `ui.captureGaugeFill` the bar, in team placeholders; the renderer fills it across the
+    horizontal span of its polygons, so redrawn art may change the bar's width. Units move
+    with their two idle frames; frames under `<unit sprite>.move` (none shipped) are shown
+    instead while a unit moves. The speed setting's icons are `icon.motionNormal`,
+    `motionFast` and `motionOff`.
 
 **Map art rules.** Every piece of map art follows these, so the map reads as one picture:
 
@@ -960,8 +968,9 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   redraws and scrolls, and `?devmap=showcase` opens a 30 x 20 map with every terrain,
   coast shape, road junction and unit, kept out of the map list. Normal builds leave both
   out.
-- **Loop**: `requestAnimationFrame` with a dirty flag. An idle board with no tween and
-  no idle-frame flip draws nothing. This is the basis of the 60 fps target on 30x20.
+- **Loop**: `requestAnimationFrame` with a dirty flag. An idle board with no tween, no
+  camera glide and no idle-frame flip draws nothing. This is the basis of the 60 fps
+  target on 30x20.
 - **Culling**: only tiles within the camera rect are iterated.
 - **Camera**: pan + integer zoom (1x-4x), all coordinates rounded. A tile is
   `round(48 * zoom * devicePixelRatio)` device pixels, so it is 48 CSS pixels per zoom
@@ -971,16 +980,62 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   HUD, and the cursor is never scrolled beneath it. Sprites are anti-aliased but placed
   on whole pixels, and surface pieces fill their cells to the pixel, so neighbours meet
   with no gap at any scale.
-- **Tweens**: slide-along-path, attack bump, capture hop, destroy puff (also for units lost
-  to fuel). They are driven by engine `events`, live in transient animation state, and
-  block input until done. A hidden page draws no frames, so tweens are skipped while it
-  is hidden and one in progress is cut short when it is hidden; otherwise the computer,
-  which waits for them, would stop until the page came back. The turn banner names any
-  units that crashed or sank as the turn began.
+  - _Glide_: the store's camera is always where the camera is going, so it changes once
+    and the components that read it render once. The playback holds where a glide came
+    from and when it started, and the renderer draws with the camera eased between the two
+    over 250 ms (`glideCamera`), each frame only scrolling the terrain layer. The camera
+    glides to frame the computer's moves (`followMove`: both ends when they fit in the
+    uncovered view, else the end, and no scroll if the move is in view) and when keyboard
+    cursor moves scroll the view, except while choosing a target, since the forecast
+    bubble is placed where the camera is going. Dragging and wheel zoom stay direct: they
+    start from the camera as drawn and end any glide.
+- **Tweens** (`render/playback.ts`): each action's engine `events` become a queue of
+  tweens in transient animation state (`Playback`). While it plays, the renderer draws the
+  state from before the action, adjusted by what has played (units `settled` where they
+  stopped, units `hidden`, buildings `claimed`) and the tween in progress, which names
+  the units it draws. Input is blocked until the queue ends; the game over card waits for
+  it too. Timing comes from `MOTION_TIMING` and each unit type's `MotionStyle`, both in
+  the content's visual data (section 11), so the renderer names no unit or terrain.
+  - _Slide_: the path through the centres of the tiles, each bend replaced by a quarter
+    circle of the style's `corner` radius, at most half a tile so the curve never leaves
+    its tile. It is made once per slide as a small `Float32Array` of segments
+    (`render/motion.ts`, pure and tested). Speed rises smoothly from rest over 0.35 tile,
+    cruises at the style's `speed` and falls to rest over the last 0.5 tile; a one-tile
+    move is a single curve, and a path that would take over 850 ms is driven faster to
+    fit. A moving unit faces the way it last went sideways (its side's way until it
+    does), swaps idle frames once per `stride` of distance and bobs `bob` high once a
+    stride, scaled by its speed, so it is on the ground at rest. Its shadow stays on the
+    ground. Positions are rounded to whole pixels.
+  - _Settle and dim_: on arrival a unit dips a grid unit and rises over 120 ms, turning to
+    its side's facing at the bottom. Then every unit that acted, one that waited where it
+    stood included, fades into the acted shade over 150 ms, drawn as the shaded copy over
+    the plain one with `globalAlpha`.
+  - _Board, join and unload_: a unit fades onto its transport, or into the unit it joins,
+    over 150 ms while that unit dips under it; an unloaded unit fades in over the first
+    third of its way out.
+  - _Capture_: the capturer hops twice while `ui.captureGauge` fills over the building in
+    its colours, eased over 450 ms, from the points the building had before the action to
+    those after. A completed capture then wipes the building from its old owner's colours
+    to the new owner's, clipped from the bottom of the sprite to its top over 350 ms (tall
+    objects from the row below are put back over it), with the `fx.capture` burst. When
+    the playback ends the terrain layer is planned with the new owner, which is what the
+    wipe finished showing.
+  - _Battle_: the attack bump and destroy puff (also for units lost to fuel) are as
+    before.
+  - _Cost_: no canvas is made per frame or per tween. Motion is whole-pixel placement, the
+    horizontal flip and `globalAlpha`; the gauge and wipe are `save`, `clip` and `restore`.
+    Allocation is per action (the tweens and a path table per slide); drawing reuses one
+    scratch point and one scratch pose.
+  - _Skip and hidden pages_: while an action plays, a click on the map, Enter, Space or
+    Escape calls `playback.finish()`, which applies what every remaining tween leaves
+    behind and stops, so neither the player nor the computer waits. A hidden page draws no
+    frames, so tweens are skipped while it is hidden and one in progress is cut short when
+    it is hidden; otherwise the computer, which waits for them, would stop until the page
+    came back. The turn banner names any units that crashed or sank as the turn began.
 - **Zustand (UI only)**: cursor, interaction mode (`idle | moving | actionMenu |
 targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable set,
   previewed path, which screen is showing (main menu or game), which dialog is open
-  (save and load, load only, or new game), and camera. Game
+  (save and load, load only, or new game), camera, theme and animation speed. Game
   state lives in
   `GameSession`, not in the store; React subscribes to it through
   `useSyncExternalStore`.
@@ -990,10 +1045,17 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
   colour in `styles.css` is a token defined for both themes, with the accent split into
   its fill and its use as text, and army names as text blend the army's colour toward
   the text colour. The renderer draws the map's surroundings in the theme's colour.
+- **Animation speed** (`ui/motion.ts`): Normal, Fast (every duration halved) or Off (no
+  tweens and no glide), stepped by an item in the Command menu and by a dial beside the
+  theme switch in the game's toolbar and the main menu's, so it can be changed while the
+  computer plays. The choice is kept in local storage; with none, it follows
+  `prefers-reduced-motion`, which runs moves at Fast speed, square round bends, with no
+  bob, hop, glide or burst, and still allows Off. The computer's pause between moves
+  scales with the setting (`AiController`'s `pace`), down to none with Off.
 - **Input**: mouse (click select/confirm, right-click cancel, drag pan, wheel zoom) and
   keyboard (arrows/WASD cursor, Enter/Space confirm, Esc cancel, E map menu, P power).
-  During a computer turn the cursor still moves for inspection, but no orders are
-  accepted.
+  While an action plays, a click, Enter, Space or Esc skips it. During a computer turn the
+  cursor still moves for inspection, but no orders are accepted.
 - **Armies** (`session/armies.ts`): each side's name, colours, accent colour and portrait
   come from its commander. A commander with an army brings that army's name and colours;
   a seat led by the default commander, or by a commander another seat already leads,
@@ -1045,8 +1107,8 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
 - **Layout**: the canvas fills the window and the HUD floats over it; clicks between its
   panels reach the map. Positions come from pure functions in `ui/hudLayout.ts`.
   - _Command bar_ (top): the commanders card, a hint for the current step, and icon
-    buttons for zoom, the theme, save and load, the main menu, and end turn. Its height
-    is the board's top inset.
+    buttons for zoom, the theme, the animation speed, save and load, the main menu, and
+    end turn. Its height is the board's top inset.
     The commanders card has the day and a row per side, the side to move highlighted:
     portrait, army and commander, funds and income, properties and units (`ui/sides.ts`),
     and the power meter. A defeated side stays listed, struck through.
@@ -1093,8 +1155,11 @@ needs no engine, renderer or AI change.
 4. Draw it: `packages/sprites/src/svg/unit/<id>.f0.svg` and `.f1.svg` (polygons, palette
    colours, team placeholders for team colours; see section 8). Until the files exist it
    plays as a team-coloured placeholder crate. An entry in `unitVisuals` can point it at
-   another sprite or change how high it flies. The build menu and info panel show the
-   same art.
+   another sprite, change how high it flies, or change any part of how it moves
+   (`motion: { speed: 16 }`); otherwise it moves like its move type
+   (`motionByMoveType`, with `DEFAULT_MOTION` for a move type not listed). Frames under
+   `svg/unit/<id>.move.f0.svg` and on are shown while it moves, in place of its idle
+   frames. The build menu and info panel show the same art.
 
 The content tests then check its damage rows, that its buildings can hold it, and (in
 `apps/web/test`) that its art exists.
