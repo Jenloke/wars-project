@@ -93,7 +93,7 @@ apps/
       input/                 # pointer + keyboard -> UI intents
       store/                 # zustand: UI state only
       session/               # GameSession: game record + action loop; controllers; armies; playstyles
-      saves/                 # local storage slots, autosave, file export/import
+      saves/                 # saves in local storage, per-game autosave, file export/import
       ui/                    # React DOM: main menu, map menus, panels, HUD, dialogs
       App.tsx  main.tsx
 ```
@@ -590,15 +590,29 @@ interface SaveData {
 - **Rules changes**: a change that alters replay results bumps the ruleset `id` in
   `packages/content/src/ruleset.ts`. Older saves are then refused with
   `rulesetMismatch` instead of replaying into a different game.
-- **Browser slots** (`apps/web/src/saves`): `auto` plus three manual slots in local
-  storage, one key each (`tactics.saves.<slot>`), and an index of summaries
-  (`tactics.saves.index`) so listing reads one short value instead of parsing every
-  save. A lost index is rebuilt from the saves. A refused write (storage full) keeps the
-  previous save. If storage is blocked, slots fall back to memory and the dialog says so.
-- **Autosave** writes 400 ms after the last action, immediately when the page is
-  hidden or closed, and when the game is left for the main menu. The page no longer
-  resumes it on its own: it opens on the main menu, whose Continue verifies and loads
-  the newest save of a game in progress, autosave or slot (section 9).
+- **Browser saves** (`apps/web/src/saves`): any number of saves in local storage, one
+  key each (`tactics.saves.<id>`), and an index of summaries (`tactics.saves.index`) so
+  listing reads one short value instead of parsing every save. There are two kinds: an
+  _autosave_ (`auto-…`) follows one game as it is played, and a _saved game_ (`save-…`)
+  keeps a game as it stood when the player saved it. The ID gives the kind, so a lost
+  index is rebuilt from the keys alone. The index is read from storage on every call
+  rather than held in memory, so two tabs see each other's saves and never write them
+  out of it; opening the store also adds saves the index lost and drops entries whose
+  save has gone. Builds with fixed slots stored `auto` and `slot1` to `slot3`, indexed
+  by `slot`; those are read where they are, as an autosave and saved games. A refused
+  write (storage full) keeps the previous save. If storage is blocked, saves fall back to
+  memory and the dialog says so. A save is about 30 KB after 30 days of Twin Fords.
+- **Autosave**: each game has its own, so starting or loading another never replaces
+  it. A game loaded from an autosave goes on writing to it; a new game, or one loaded
+  from a saved game or a file, gets a new autosave at its first move, which leaves the
+  saved game as it was. Only moves are written, never loads. The ten newest autosaves
+  are kept (`AUTOSAVE_LIMIT`): a new one beyond that drops finished games first, then the
+  one saved longest ago; saved games are only deleted by the player. It writes 400 ms
+  after the last action, immediately when the page is hidden or closed, when a dialog
+  opens, when the game is left for the main menu and before another game is loaded. A
+  write the browser refuses leaves the moves unsaved and is tried again at the next one.
+  The page does not resume a game on its own: it opens on the main menu, whose Continue
+  verifies and loads the newest save of a game in progress (section 9).
 - **Files**: export downloads compact JSON named `<mapId>-day-<n>-<date>.json`; import
   refuses files over 8 MB before reading them.
 - **Cost**: saving is one `JSON.stringify`; loading is one replay of the log plus two
@@ -1090,8 +1104,8 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
   random map at the start with a unit on each building a side owns that builds units.
   - _Continue_ resumes the game left for the menu as it was, without reloading it, so
     nothing is lost if its autosave could not be written; otherwise it loads the newest
-    save of a game in progress, autosave or slot (`latestInProgress`: finished games and
-    saves without a day are skipped, and a tie goes to the earlier slot). It shows the
+    save of a game in progress, autosave or saved game (`latestInProgress`: finished games
+    and saves without a day are skipped, and a tie goes to the autosave). It shows the
     map, day and side to move, where and when it was saved, and each side's commander,
     and is disabled when there is nothing to continue.
   - _New game_ and _Load game_ open the existing dialogs, the save dialog in a load-only
@@ -1100,9 +1114,15 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
     Leaving autosaves at once and drops any half-finished order, and the computer waits
     while the menu is up (`boardReady` also requires the game on screen).
   - At startup the session holds a placeholder game that is never shown or autosaved.
-    Starting or loading any game, from the menu or a dialog, puts it on screen. Replacing
-    a game asks first if the game on screen, or the autosaved one, is in progress with
-    moves in it, unless the save being loaded is the autosave itself.
+    Starting or loading any game, from the menu or a dialog, goes through `playGame`,
+    which points the autosave at the game and puts it on screen. Since every game keeps
+    its own autosave, replacing one asks first only if its latest moves could not be
+    saved.
+- **Save and load** (`ui/GameDialog.tsx`): every save, newest first, in a list that
+  scrolls on its own, each with its kind, map, day, side to move and time. A _New save_
+  row above the list adds a saved game; a saved game can be saved over, an autosave
+  cannot. The autosave of the game on screen is tagged _This game_. Any save can be
+  loaded or deleted, and the footer exports, imports and starts a new game.
 - **Layout**: the canvas fills the window and the HUD floats over it; clicks between its
   panels reach the map. Positions come from pure functions in `ui/hudLayout.ts`.
   - _Command bar_ (top): the commanders card, a hint for the current step, and icon
