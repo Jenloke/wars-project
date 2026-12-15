@@ -270,10 +270,7 @@ export function createRenderer(
     if (unit === undefined) return;
 
     if (current.kind === 'slide') {
-      const point = current.path.pointAt(
-        current.travel.distanceAt(playback.progress * current.duration),
-        scratchPoint,
-      );
+      const point = current.path.pointAt(current.travel.distanceAt(playback.elapsed), scratchPoint);
       drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, frame);
       return;
     }

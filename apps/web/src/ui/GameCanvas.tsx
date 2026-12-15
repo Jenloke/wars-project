@@ -106,7 +106,7 @@ export function GameCanvas() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     const unsubscribeEvents = session.onEvents((previous, next, events) => {
       if (pageVisible()) {
-        playback.play(previous, next, events, performance.now());
+        playback.play(previous, next, events, performance.now(), { ruleset });
         if (playback.active) useUiStore.setState({ animating: true });
       }
 

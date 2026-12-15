@@ -1,19 +1,14 @@
+import { MOTION_TIMING, unitVisual, type MotionStyle } from '@tactics/content';
 import {
   NO_UNIT,
+  type CompiledRuleset,
   type GameEvent,
   type GameState,
   type TileIndex,
   type UnitId,
 } from '@tactics/engine';
-import {
-  BUMP_MS,
-  HOP_MS,
-  PUFF_MS,
-  SLIDE_MS_PER_TILE,
-  SlidePath,
-  steadyTravel,
-  type Travel,
-} from './motion';
+import { GRID } from '@tactics/sprites';
+import { BUMP_MS, HOP_MS, PUFF_MS, SlidePath, travel, type Travel } from './motion';
 
 export type Tween =
   | {
@@ -22,6 +17,8 @@ export type Tween =
       /** The line it follows, through the tiles it visits. */
       readonly path: SlidePath;
       readonly travel: Travel;
+      /** How the unit moves. */
+      readonly style: MotionStyle;
       /** The tile it ends on. */
       readonly to: TileIndex;
       readonly duration: number;
@@ -41,57 +38,94 @@ export type Tween =
       readonly duration: number;
     };
 
+/** How an action is played. */
+export interface PlayOptions {
+  readonly ruleset: CompiledRuleset;
+  /** Multiplies every duration: 1 at normal speed, 0.5 fast. 0 plays nothing. */
+  readonly scale?: number | undefined;
+  /** Curves at bends; off for reduced motion. */
+  readonly flourish?: boolean | undefined;
+}
+
+/** Each unit type's motion style, worked out once per ruleset. */
+const stylesByRuleset = new WeakMap<CompiledRuleset, readonly MotionStyle[]>();
+
+function motionStyles(ruleset: CompiledRuleset): readonly MotionStyle[] {
+  let styles = stylesByRuleset.get(ruleset);
+  if (styles === undefined) {
+    styles = ruleset.units.map(
+      (unit) => unitVisual(unit.id, ruleset.moveTypes[unit.moveType]!).motion,
+    );
+    stylesByRuleset.set(ruleset, styles);
+  }
+  return styles;
+}
+
+/** What tweens are made from: the states either side of the action, and how to play it. */
+interface Plan {
+  readonly previous: GameState;
+  readonly next: GameState;
+  readonly styles: readonly MotionStyle[];
+  readonly scale: number;
+  readonly flourish: boolean;
+}
+
 /** A slide through `tiles`, starting with the tile the unit leaves. */
-function slide(unit: UnitId, tiles: readonly TileIndex[], width: number, msPerTile: number): Tween {
-  const path = new SlidePath(tiles, width, 0);
-  const travel = steadyTravel(path.length, msPerTile);
+function slide(plan: Plan, unit: UnitId, tiles: readonly TileIndex[]): Tween | null {
+  const mover = plan.previous.units[unit] ?? plan.next.units[unit];
+  if (mover === undefined || tiles.length < 2) return null;
+  const style = plan.styles[mover.type]!;
+  const radius = plan.flourish ? style.corner / GRID : 0;
+  const path = new SlidePath(tiles, plan.next.width, radius);
+  const motion = travel(path.length, style.speed, MOTION_TIMING, plan.scale);
   return {
     kind: 'slide',
     unit,
     path,
-    travel,
+    travel: motion,
+    style,
     to: tiles[tiles.length - 1]!,
-    duration: travel.duration,
+    duration: motion.duration,
   };
 }
 
-function tweensFor(next: GameState, events: readonly GameEvent[]): Tween[] {
+function tweensFor(plan: Plan, events: readonly GameEvent[]): Tween[] {
+  const { next, scale } = plan;
   const tweens: Tween[] = [];
+  const add = (tween: Tween | null) => {
+    if (tween !== null) tweens.push(tween);
+  };
   for (const event of events) {
     switch (event.type) {
       case 'UnitMoved':
-        tweens.push(slide(event.unit, [event.from, ...event.path], next.width, SLIDE_MS_PER_TILE));
+        add(slide(plan, event.unit, [event.from, ...event.path]));
         break;
       case 'Unloaded': {
         const carrier = next.units[event.from];
-        if (carrier !== undefined) {
-          tweens.push(
-            slide(event.unit, [carrier.pos, event.to], next.width, SLIDE_MS_PER_TILE * 2),
-          );
-        }
+        if (carrier !== undefined) add(slide(plan, event.unit, [carrier.pos, event.to]));
         break;
       }
       case 'Attacked':
-        tweens.push({
+        add({
           kind: 'bump',
           unit: event.attacker,
           from: event.from,
           toward: event.target,
-          duration: BUMP_MS,
+          duration: BUMP_MS * scale,
         });
         break;
       case 'CaptureProgress':
-        tweens.push({ kind: 'hop', unit: event.unit, duration: HOP_MS });
+        add({ kind: 'hop', unit: event.unit, duration: HOP_MS * scale });
         break;
       case 'Captured': {
         const unit = next.occupant[event.at];
         if (unit !== undefined && unit !== NO_UNIT) {
-          tweens.push({ kind: 'hop', unit, duration: HOP_MS });
+          add({ kind: 'hop', unit, duration: HOP_MS * scale });
         }
         break;
       }
       case 'UnitDestroyed':
-        tweens.push({ kind: 'puff', unit: event.unit, at: event.at, duration: PUFF_MS });
+        add({ kind: 'puff', unit: event.unit, at: event.at, duration: PUFF_MS * scale });
         break;
       default:
         break;
@@ -125,9 +159,24 @@ export class Playback {
     return this.base !== null;
   }
 
-  play(previous: GameState, next: GameState, events: readonly GameEvent[], now: number): void {
-    const tweens = tweensFor(next, events);
+  play(
+    previous: GameState,
+    next: GameState,
+    events: readonly GameEvent[],
+    now: number,
+    options: PlayOptions,
+  ): void {
     this.stop();
+    const scale = options.scale ?? 1;
+    if (!(scale > 0)) return;
+    const plan: Plan = {
+      previous,
+      next,
+      styles: motionStyles(options.ruleset),
+      scale,
+      flourish: options.flourish ?? true,
+    };
+    const tweens = tweensFor(plan, events);
     if (tweens.length === 0) return;
     this.base = previous;
     this.queue = tweens;
@@ -158,6 +207,11 @@ export class Playback {
       this.begin(this.index + 1, this.startedAt + this.current.duration);
     }
     return false;
+  }
+
+  /** Milliseconds into the tween in progress. */
+  get elapsed(): number {
+    return this.current === null ? 0 : this.progress * this.current.duration;
   }
 
   private begin(index: number, now: number): void {

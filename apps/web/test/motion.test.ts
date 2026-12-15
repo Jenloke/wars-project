@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pathPoint, SlidePath, steadyTravel, type PathPoint } from '../src/render/motion';
+import { pathPoint, SlidePath, travel, type PathPoint, type Travel } from '../src/render/motion';
 
 const WIDTH = 10;
 const tile = (x: number, y: number) => y * WIDTH + x;
@@ -111,13 +111,96 @@ describe('slide paths', () => {
   });
 });
 
-describe('steady travel', () => {
-  it('covers the path at one speed and arrives exactly at its duration', () => {
-    const travel = steadyTravel(4, 70);
-    expect(travel.duration).toBe(280);
-    expect(travel.distanceAt(0)).toBe(0);
-    expect(travel.distanceAt(140)).toBe(2);
-    expect(travel.distanceAt(280)).toBe(4);
-    expect(travel.distanceAt(1000)).toBe(4);
+const TIMING = { speedUp: 0.35, slowDown: 0.5, longestSlide: 850 };
+
+/** Distance at every millisecond of a travel, its end included. */
+function distances(motion: Travel): number[] {
+  const out: number[] = [];
+  for (let t = 0; t < motion.duration; t += 0.25) out.push(motion.distanceAt(t));
+  out.push(motion.distanceAt(motion.duration));
+  return out;
+}
+
+describe('the speed profile', () => {
+  const cases: [length: number, speed: number][] = [
+    [1, 10],
+    [Math.PI / 4, 14],
+    [2, 12],
+    [3.6, 10],
+    [6, 14],
+    [9.5, 11],
+    [30, 10],
+  ];
+
+  it('starts and ends at rest and arrives exactly at its duration', () => {
+    for (const [length, speed] of cases) {
+      const motion = travel(length, speed, TIMING);
+      expect(motion.distanceAt(0)).toBe(0);
+      expect(motion.paceAt(0)).toBe(0);
+      expect(motion.paceAt(motion.duration)).toBe(0);
+      expect(motion.distanceAt(motion.duration)).toBe(length);
+      expect(motion.distanceAt(motion.duration + 100)).toBe(length);
+      // Coming to rest: the last millisecond covers almost nothing.
+      expect(length - motion.distanceAt(motion.duration - 1)).toBeLessThan(0.001);
+      expect(motion.distanceAt(1)).toBeLessThan(0.001);
+    }
+  });
+
+  it('never goes backwards and never beats its cruising speed', () => {
+    for (const [length, speed] of cases) {
+      const motion = travel(length, speed, TIMING);
+      const points = distances(motion);
+      for (let i = 1; i < points.length; i++) {
+        const step = points[i]! - points[i - 1]!;
+        expect(step).toBeGreaterThanOrEqual(0);
+        expect(step / 0.25).toBeLessThanOrEqual(motion.cruise * 1.0001);
+      }
+      for (let t = 0; t <= motion.duration; t += 1) {
+        expect(motion.paceAt(t)).toBeGreaterThanOrEqual(0);
+        expect(motion.paceAt(t)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('cruises at the unit’s speed between speeding up and slowing down', () => {
+    const motion = travel(6, 12, TIMING);
+    expect(motion.cruise).toBeCloseTo(12 / 1000, 9);
+    // Speeding up over 0.35 tile and slowing over 0.5 take twice as long as cruising them.
+    expect(motion.duration).toBeCloseTo(((6 + 0.35 + 0.5) / 12) * 1000, 6);
+    const halfway = motion.duration / 2;
+    expect(motion.paceAt(halfway)).toBe(1);
+    expect(motion.paceAt(10)).toBeLessThan(1);
+    expect(motion.paceAt(motion.duration - 10)).toBeLessThan(1);
+  });
+
+  it('drives a long path faster so no slide takes more than the longest', () => {
+    const long = travel(30, 10, TIMING);
+    expect(long.duration).toBe(850);
+    expect(long.cruise).toBeGreaterThan(10 / 1000);
+    expect(long.distanceAt(850)).toBe(30);
+    expect(travel(3, 10, TIMING).duration).toBeLessThan(850);
+  });
+
+  it('eases a one-tile move as one curve that never reaches cruising speed', () => {
+    for (const speed of [10, 14]) {
+      const motion = travel(1, speed, TIMING);
+      let fastest = 0;
+      for (let t = 0; t <= motion.duration; t += 1) fastest = Math.max(fastest, motion.paceAt(t));
+      expect(fastest).toBeGreaterThan(0.5);
+      expect(fastest).toBeLessThan(1);
+      // Symmetric: half-way through in time is half-way along.
+      expect(motion.distanceAt(motion.duration / 2)).toBeCloseTo(0.5, 9);
+    }
+  });
+
+  it('scales its time with the speed setting', () => {
+    const normal = travel(5, 12, TIMING);
+    const fast = travel(5, 12, TIMING, 0.5);
+    expect(fast.duration).toBeCloseTo(normal.duration / 2, 9);
+    expect(fast.distanceAt(fast.duration / 3)).toBeCloseTo(
+      normal.distanceAt(normal.duration / 3),
+      9,
+    );
+    expect(travel(30, 10, TIMING, 0.5).duration).toBe(425);
   });
 });

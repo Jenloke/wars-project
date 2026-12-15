@@ -6,8 +6,6 @@ import type { TileIndex } from '@tactics/engine';
  * what moves; the renderer asks these where it is.
  */
 
-/** How long a slide takes per tile. */
-export const SLIDE_MS_PER_TILE = 70;
 /** An attacker lunges at its target and back. */
 export const BUMP_MS = 180;
 /** A capturer hops on its building. */
@@ -199,19 +197,118 @@ export class SlidePath {
   }
 }
 
+/** The shared timing a slide's speed follows (see `MOTION_TIMING` in the content). */
+export interface TravelTiming {
+  /** Distance a unit takes to reach its cruising speed, in tiles. */
+  readonly speedUp: number;
+  /** Distance a unit takes to come to rest, in tiles. */
+  readonly slowDown: number;
+  /** Longest a slide may take, in milliseconds. */
+  readonly longestSlide: number;
+}
+
 /** How far along its path a slide is over time. */
 export interface Travel {
   /** How long it takes, in milliseconds. */
   readonly duration: number;
+  /** Cruising speed, in tiles per millisecond: the most it reaches. */
+  readonly cruise: number;
   /** Distance travelled after `time` milliseconds, in tiles: 0 to the path's length. */
   distanceAt(time: number): number;
+  /** Speed at `time` as a fraction of the cruising speed: 0 at rest, 1 at full speed. */
+  paceAt(time: number): number;
 }
 
-/** A slide at one steady speed, `msPerTile` milliseconds a tile. */
-export function steadyTravel(length: number, msPerTile: number): Travel {
-  const duration = length * msPerTile;
-  return {
-    duration,
-    distanceAt: (time) => (time >= duration ? length : Math.max(0, time / msPerTile)),
-  };
+/**
+ * A slide of `length` tiles at a cruising `speed` in tiles per second. Speed
+ * rises smoothly from rest over the first `speedUp` tiles, holds, and falls
+ * smoothly back to rest over the last `slowDown`. A move of one tile or less
+ * never reaches cruising speed: it is one smooth curve. A path too long to
+ * drive in `longestSlide` is driven faster to fit. `scale` stretches the time
+ * it all takes: 0.5 is twice as fast.
+ */
+export function travel(length: number, speed: number, timing: TravelTiming, scale = 1): Travel {
+  return new EasedTravel(Math.max(0, length), speed, timing, scale);
+}
+
+class EasedTravel implements Travel {
+  readonly duration: number;
+  readonly cruise: number;
+  /** False for one smooth curve with no cruising. */
+  private readonly ramps: boolean;
+  /** Distances spent speeding up and slowing down, and the times they take. */
+  private readonly upLength: number;
+  private readonly upTime: number;
+  private readonly downTime: number;
+  private readonly cruiseTime: number;
+
+  constructor(
+    private readonly length: number,
+    speed: number,
+    timing: TravelTiming,
+    scale: number,
+  ) {
+    let cruise = Math.max(1e-9, speed / 1000);
+    let up = timing.speedUp;
+    let down = timing.slowDown;
+    this.ramps = length > 1;
+    let duration: number;
+    if (this.ramps) {
+      // Too short to speed up and slow down in full: both are cut to fit.
+      if (length < up + down) {
+        const fit = length / (up + down);
+        up *= fit;
+        down *= fit;
+      }
+      // Each ramp covers its distance at half the cruising speed on average.
+      duration = (length + up + down) / cruise;
+    } else {
+      // As long as the ramps would take, and never faster than cruising.
+      duration = Math.max((length + up + down) / cruise, (Math.PI * length) / (2 * cruise));
+    }
+    if (duration > timing.longestSlide) {
+      cruise *= duration / timing.longestSlide;
+      duration = timing.longestSlide;
+    }
+    duration *= scale;
+    cruise /= scale;
+    this.duration = length > 0 ? duration : 0;
+    this.cruise = cruise;
+    this.upLength = up;
+    this.upTime = (2 * up) / cruise;
+    this.downTime = (2 * down) / cruise;
+    this.cruiseTime = Math.max(0, this.duration - this.upTime - this.downTime);
+  }
+
+  distanceAt(time: number): number {
+    if (time <= 0) return 0;
+    if (time >= this.duration) return this.length;
+    if (!this.ramps) return (this.length * (1 - Math.cos((Math.PI * time) / this.duration))) / 2;
+    const v = this.cruise;
+    if (time < this.upTime) {
+      const t = this.upTime;
+      return (v / 2) * (time - (t / Math.PI) * Math.sin((Math.PI * time) / t));
+    }
+    const cruised = time - this.upTime;
+    if (cruised < this.cruiseTime) return this.upLength + v * cruised;
+    const u = cruised - this.cruiseTime;
+    const t = this.downTime;
+    const before = this.upLength + v * this.cruiseTime;
+    return Math.min(
+      this.length,
+      before + (v / 2) * (u + (t / Math.PI) * Math.sin((Math.PI * u) / t)),
+    );
+  }
+
+  paceAt(time: number): number {
+    if (time <= 0 || time >= this.duration) return 0;
+    if (!this.ramps) {
+      const peak = (Math.PI * this.length) / (2 * this.duration);
+      return (peak / this.cruise) * Math.sin((Math.PI * time) / this.duration);
+    }
+    if (time < this.upTime) return (1 - Math.cos((Math.PI * time) / this.upTime)) / 2;
+    const cruised = time - this.upTime;
+    if (cruised < this.cruiseTime) return 1;
+    return (1 + Math.cos((Math.PI * (cruised - this.cruiseTime)) / this.downTime)) / 2;
+  }
 }
