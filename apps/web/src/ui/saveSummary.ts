@@ -1,5 +1,5 @@
 import { factions } from '@tactics/content';
-import type { SlotSummary } from '../saves/saveStore';
+import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
 import { armiesFor, type Army } from '../session/armies';
 import { ruleset } from '../session/game';
 
@@ -9,7 +9,7 @@ const savedAtFormat = new Intl.DateTimeFormat(undefined, {
 });
 
 /** The armies of a saved game's sides. Saves from before commanders have none. */
-export function summaryArmies(summary: SlotSummary): Army[] {
+export function summaryArmies(summary: SaveSummary): Army[] {
   const commanders = summary.commanders.map((id) =>
     Math.max(
       0,
@@ -20,7 +20,7 @@ export function summaryArmies(summary: SlotSummary): Army[] {
 }
 
 /** Where a saved game stands, such as `Twin Fords · Day 4 · Tidewatch to move`. */
-export function describeProgress(summary: SlotSummary): string {
+export function describeProgress(summary: SaveSummary): string {
   const names = summaryArmies(summary).map((army) => army.name);
   const name = (seat: number) => names[seat] ?? factions[seat]?.name ?? `Player ${seat + 1}`;
   const progress =
@@ -33,4 +33,9 @@ export function describeProgress(summary: SlotSummary): string {
 export function formatSavedAt(savedAt: string): string {
   const time = Date.parse(savedAt);
   return Number.isNaN(time) ? 'Unknown time' : savedAtFormat.format(time);
+}
+
+/** Names a save in a sentence, such as `the autosave from 15 Dec 2026, 16:27`. */
+export function describeSave(summary: SaveSummary): string {
+  return `the ${SAVE_KIND_LABELS[summary.kind].toLowerCase()} from ${formatSavedAt(summary.savedAt)}`;
 }

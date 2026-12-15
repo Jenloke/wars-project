@@ -344,7 +344,7 @@ export function openMapMenu(): void {
 }
 
 function openDialog(dialog: DialogKind): void {
-  // Write a pending autosave first, so the autosave slot shows the latest move.
+  // Write a pending autosave first, so the game's autosave shows the latest move.
   autosave.flush();
   useUiStore.setState({ ...IDLE_SELECTION, dialogOpen: true, dialog });
 }
