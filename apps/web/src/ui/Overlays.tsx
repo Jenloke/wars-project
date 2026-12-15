@@ -128,9 +128,11 @@ export function PowerBanner() {
   );
 }
 
+/** Announces the winner once the winning action, an HQ capture say, has finished playing. */
 export function GameOver() {
   const state = useGameState();
-  if (state.status.kind !== 'won') return null;
+  const animating = useUiStore((ui) => ui.animating);
+  if (state.status.kind !== 'won' || animating) return null;
   const army = armiesOf(ruleset, state)[state.status.winner]!;
   return (
     <div className="game-over" role="dialog" aria-modal="true" aria-labelledby="game-over-title">
