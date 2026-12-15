@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { closeDialog, openNewGameDialog } from '../input/interaction';
 import { downloadSave, readSaveFile } from '../saves/saveFiles';
 import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
-import { ruleset, saveStore, savesPersist, session } from '../session/game';
+import { playGame, ruleset, saveStore, savesPersist, session } from '../session/game';
 import { confirmReplace } from './confirmReplace';
 import { describeProgress, describeSave, formatSavedAt } from './saveSummary';
 import { Icon } from './SpriteSvg';
@@ -53,8 +53,8 @@ export function GameDialog({ mode }: GameDialogProps) {
 
   /** Puts `game` in play, from a save or (with no `from`) a file. */
   const replaceGame = (game: RestoredGame, from?: SaveSummary) => {
-    if (!confirmReplace(from?.id)) return;
-    session.load(game);
+    if (!confirmReplace()) return;
+    playGame(game, from);
     close();
   };
 

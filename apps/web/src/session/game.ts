@@ -95,10 +95,21 @@ function placeholderGame(): RestoredGame {
  * The single running game for this page. The page opens on the main menu, so
  * it starts with a placeholder that is never shown: its first seat is played
  * on this device, so it waits for orders, and it is never autosaved, since
- * only actions and loads trigger the autosave.
+ * only moves trigger the autosave.
  */
 export const session = new GameSession(ruleset, placeholderGame(), controllers);
 export const autosave = startAutosave(session, saveStore);
+
+/**
+ * Puts `game` on screen. A game loaded from an autosave goes on writing to it;
+ * any other (a new game, a saved game or a file) gets an autosave of its own
+ * at its first move. So every game keeps its own autosave, and none replaces
+ * another's.
+ */
+export function playGame(game: RestoredGame, from?: SaveSummary): void {
+  autosave.follow(from?.kind === 'auto' ? from.id : null);
+  session.load(game);
+}
 
 /** When the game was left for the main menu while still in progress, else null. */
 let setAsideAt: string | null = null;
@@ -134,10 +145,13 @@ export function setGameAside(): void {
 /**
  * The game the main menu's Continue resumes: the one left for the menu, else
  * the newest save of a game in progress, autosave or saved game. Undefined if
- * none.
+ * none. A game left for the menu counts as autosaved, since leaving writes its
+ * moves to its autosave.
  */
 export function continueTarget(): SaveSummary | undefined {
-  if (setAsideAt !== null) return summarize('auto', session.toSave(setAsideAt));
+  if (setAsideAt !== null) {
+    return { ...summarize(autosave.saveId ?? '', session.toSave(setAsideAt)), kind: 'auto' };
+  }
   return latestInProgress(saveStore.list());
 }
 
@@ -158,18 +172,18 @@ export function continueGame(): void {
   }
   const target = latestInProgress(saveStore.list());
   if (target === undefined) throw new Error('There is no game in progress to continue.');
-  const label = SAVE_KIND_LABELS[target.kind].toLowerCase();
+  const label = SAVE_KIND_LABELS[target.kind];
   const text = saveStore.read(target.id);
-  if (text === null) throw new Error(`The ${label} is no longer there.`);
+  if (text === null) throw new Error(`The ${label.toLowerCase()} is no longer there.`);
   let game: RestoredGame;
   try {
     game = readSave(text, ruleset);
   } catch (error) {
-    throw new Error(`The ${label} could not be loaded. ${errorMessage(error)}`, {
+    throw new Error(`The ${label.toLowerCase()} could not be loaded. ${errorMessage(error)}`, {
       cause: error,
     });
   }
-  session.load(game);
+  playGame(game, target);
 }
 
 /**
@@ -184,5 +198,5 @@ export function startNewGame(
 ): void {
   const map = maps.get(mapId);
   const chosen = commanders ?? defaultCommanders(map.players.length);
-  session.load(newGameRecord(ruleset, map, randomSeed(), seats, chosen, styles));
+  playGame(newGameRecord(ruleset, map, randomSeed(), seats, chosen, styles));
 }
