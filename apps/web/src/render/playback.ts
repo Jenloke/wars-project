@@ -1,5 +1,6 @@
 import { MOTION_TIMING, unitVisual, type MotionStyle } from '@tactics/content';
 import {
+  NO_TILE,
   NO_UNIT,
   type CompiledRuleset,
   type GameEvent,
@@ -8,7 +9,16 @@ import {
   type UnitId,
 } from '@tactics/engine';
 import { GRID } from '@tactics/sprites';
-import { BUMP_MS, HOP_MS, PUFF_MS, SlidePath, travel, type Travel } from './motion';
+import {
+  BUMP_MS,
+  HOP_MS,
+  pathPoint,
+  PUFF_MS,
+  SlidePath,
+  travel,
+  travelFacing,
+  type Travel,
+} from './motion';
 
 export type Tween =
   | {
@@ -30,7 +40,24 @@ export type Tween =
       readonly toward: TileIndex;
       readonly duration: number;
     }
+  | {
+      /** A unit that has arrived dips and rises, turning back to its side's facing. */
+      readonly kind: 'settle';
+      readonly unit: UnitId;
+      readonly at: TileIndex;
+      /** The way it faced as it arrived. */
+      readonly facing: number;
+      readonly duration: number;
+    }
   | { readonly kind: 'hop'; readonly unit: UnitId; readonly duration: number }
+  | {
+      /** Units that have acted fade into the acted shade, all at once. */
+      readonly kind: 'dim';
+      readonly units: readonly UnitId[];
+      /** Where each stands, in the same order. */
+      readonly tiles: readonly TileIndex[];
+      readonly duration: number;
+    }
   | {
       readonly kind: 'puff';
       readonly unit: UnitId;
@@ -92,20 +119,60 @@ function slide(plan: Plan, unit: UnitId, tiles: readonly TileIndex[]): Tween | n
   };
 }
 
+/** A unit that has just arrived settles where it stopped, unless motion is reduced. */
+function settle(plan: Plan, arrival: Tween | null): Tween | null {
+  if (arrival?.kind !== 'slide' || !plan.flourish) return null;
+  const owner = (plan.previous.units[arrival.unit] ?? plan.next.units[arrival.unit])!.owner;
+  const facing = travelFacing(arrival.path.pointAt(arrival.path.length, pathPoint()).facing, owner);
+  const duration = MOTION_TIMING.settle * plan.scale;
+  return { kind: 'settle', unit: arrival.unit, at: arrival.to, facing, duration };
+}
+
+/**
+ * The units that acted in this action and are still on the map: they had not
+ * moved before it and have after it. They fade into the acted shade together.
+ */
+function dim(plan: Plan): Tween | null {
+  const { previous, next } = plan;
+  const units: UnitId[] = [];
+  const tiles: TileIndex[] = [];
+  for (const key in next.units) {
+    const unit = next.units[key as unknown as UnitId]!;
+    const before = previous.units[unit.id];
+    if (!unit.moved || before === undefined || before.moved) continue;
+    if (unit.pos === NO_TILE || unit.owner !== next.activePlayer) continue;
+    units.push(unit.id);
+    tiles.push(unit.pos);
+  }
+  if (units.length === 0) return null;
+  return { kind: 'dim', units, tiles, duration: MOTION_TIMING.dim * plan.scale };
+}
+
 function tweensFor(plan: Plan, events: readonly GameEvent[]): Tween[] {
   const { next, scale } = plan;
   const tweens: Tween[] = [];
   const add = (tween: Tween | null) => {
     if (tween !== null) tweens.push(tween);
   };
+  // A unit that boards a transport or joins a unit fades into it instead of settling.
+  const absorbed = new Set<UnitId>();
+  for (const event of events) {
+    if (event.type === 'Loaded' || event.type === 'Joined') absorbed.add(event.unit);
+  }
   for (const event of events) {
     switch (event.type) {
-      case 'UnitMoved':
-        add(slide(plan, event.unit, [event.from, ...event.path]));
+      case 'UnitMoved': {
+        const arrival = slide(plan, event.unit, [event.from, ...event.path]);
+        add(arrival);
+        if (!absorbed.has(event.unit)) add(settle(plan, arrival));
         break;
+      }
       case 'Unloaded': {
         const carrier = next.units[event.from];
-        if (carrier !== undefined) add(slide(plan, event.unit, [carrier.pos, event.to]));
+        if (carrier === undefined) break;
+        const arrival = slide(plan, event.unit, [carrier.pos, event.to]);
+        add(arrival);
+        add(settle(plan, arrival));
         break;
       }
       case 'Attacked':
@@ -134,6 +201,7 @@ function tweensFor(plan: Plan, events: readonly GameEvent[]): Tween[] {
         break;
     }
   }
+  add(dim(plan));
   return tweens;
 }
 
@@ -160,6 +228,25 @@ export class Playback {
 
   get active(): boolean {
     return this.base !== null;
+  }
+
+  /** Everything the action plays, in order. */
+  get tweens(): readonly Tween[] {
+    return this.queue;
+  }
+
+  /** True if the tween in progress draws unit `id`, so it is not drawn where it stands. */
+  draws(id: UnitId): boolean {
+    const current = this.current;
+    if (current === null) return false;
+    switch (current.kind) {
+      case 'puff':
+        return false;
+      case 'dim':
+        return current.units.includes(id);
+      default:
+        return current.unit === id;
+    }
   }
 
   play(

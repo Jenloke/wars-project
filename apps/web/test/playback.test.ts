@@ -1,0 +1,96 @@
+import { MOTION_TIMING, ruleset as rawRuleset } from '@tactics/content';
+import {
+  applyAction,
+  compileRuleset,
+  NO_UNIT,
+  type Action,
+  type GameState,
+  type TileIndex,
+} from '@tactics/engine';
+import { describe, expect, it } from 'vitest';
+import { Playback, type PlayOptions, type Tween } from '../src/render/playback';
+import { newGameRecord } from '../src/session/gameSession';
+import { SHOWCASE_MAP } from '../src/session/showcase';
+
+const ruleset = compileRuleset(rawRuleset);
+const start = newGameRecord(ruleset, SHOWCASE_MAP, 1, ['local', 'local']).state;
+const WIDTH = start.width;
+const tile = (x: number, y: number): TileIndex => y * WIDTH + x;
+const unitAt = (state: GameState, x: number, y: number) => {
+  const id = state.occupant[tile(x, y)]!;
+  expect(id, `a unit at (${x}, ${y})`).not.toBe(NO_UNIT);
+  return id;
+};
+
+interface Played {
+  readonly playback: Playback;
+  readonly previous: GameState;
+  readonly next: GameState;
+}
+
+/** Applies `action` to `state` and plays it. */
+function play(state: GameState, action: Action, options: Partial<PlayOptions> = {}): Played {
+  const result = applyAction(ruleset, state, action);
+  if (!result.ok) throw new Error(result.error);
+  const playback = new Playback();
+  playback.play(state, result.state, result.events, 0, { ruleset, ...options });
+  return { playback, previous: state, next: result.state };
+}
+
+const kinds = (tweens: readonly Tween[]) => tweens.map((tween) => tween.kind);
+
+/** The recon at (5, 9) drives east along the road and turns south. */
+function reconMove(state = start): Action {
+  const unit = unitAt(state, 5, 9);
+  return {
+    type: 'Move',
+    unit,
+    path: [tile(6, 9), tile(7, 9), tile(8, 9), tile(8, 10), tile(8, 11)],
+  };
+}
+
+describe('playback', () => {
+  it('plays a move as a slide, a settle and a fade into the acted shade', () => {
+    const { playback, next } = play(start, reconMove());
+    const tweens = playback.tweens;
+    expect(kinds(tweens)).toEqual(['slide', 'settle', 'dim']);
+    const [slide, settle, dim] = tweens;
+    if (slide?.kind !== 'slide' || settle?.kind !== 'settle' || dim?.kind !== 'dim') return;
+    expect(slide.to).toBe(tile(8, 11));
+    expect(settle).toMatchObject({ at: tile(8, 11), duration: MOTION_TIMING.settle });
+    // It last went east, so it faces east as it arrives.
+    expect(settle.facing).toBe(1);
+    expect(dim).toMatchObject({
+      units: [slide.unit],
+      tiles: [tile(8, 11)],
+      duration: MOTION_TIMING.dim,
+    });
+    expect(next.units[slide.unit]!.moved).toBe(true);
+  });
+
+  it('fades a unit that waits where it stands', () => {
+    const unit = unitAt(start, 5, 9);
+    const { playback } = play(start, { type: 'Move', unit, path: [] });
+    expect(playback.tweens).toEqual([
+      { kind: 'dim', units: [unit], tiles: [tile(5, 9)], duration: MOTION_TIMING.dim },
+    ]);
+  });
+
+  it('draws the units of the tween in progress, and only those', () => {
+    const { playback } = play(start, reconMove());
+    const unit = unitAt(start, 5, 9);
+    expect(playback.draws(unit)).toBe(true);
+    expect(playback.draws(unitAt(start, 4, 10))).toBe(false);
+    const slide = playback.tweens[0]!;
+    playback.update(slide.duration + 1);
+    expect(playback.current?.kind).toBe('settle');
+    expect(playback.settled.get(unit)).toBe(tile(8, 11));
+    expect(playback.draws(unit)).toBe(true);
+  });
+
+  it('fades nobody when a turn ends', () => {
+    const moved = play(start, reconMove()).next;
+    const { playback } = play(moved, { type: 'EndTurn' });
+    expect(playback.active).toBe(false);
+  });
+});
