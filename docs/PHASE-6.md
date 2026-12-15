@@ -1,6 +1,6 @@
 # Phase 6: Map art and animation
 
-Status: **6.1 approved; 6.2 built, awaiting approval.** Written against `main` at
+Status: **6.1 and 6.2 approved.** Written against `main` at
 `dba319b`, after phase 5 and the computer opponent work. This was the working plan for the
 phase. As each part was built, what it describes moved into
 [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md), and this file keeps the
@@ -174,7 +174,8 @@ Where the build differs from the plan:
 
 ## 4. Phase 6.2: Movement and capture animation (built)
 
-Built on `feat/render-motion`, awaiting approval and the `phase-6.2` and `phase-6` tags.
+Built on `feat/render-motion` and approved; the `phase-6.2` and `phase-6` tags go on its
+merge commit.
 Units speed up, cruise and slow down along curved paths at their own pace, face the way
 they travel, step or roll, settle and fade into the acted shade; boarding, joining and
 unloading fade; captures fill a gauge and wipe the building into its new owner's colours
@@ -219,9 +220,6 @@ Where the build differs from the plan:
 - **Visual checks were scripted** as well as done by hand: headless Chrome stepped through
   slides, boarding, unloading and captures on a virtual clock, frame by frame. The scripts
   are not in the repository.
-
-Still to do before the tags: approval, and the hand checks in TESTING.md section 6 at
-100% and at a fractional display scale.
 
 ## 5. Later (not part of phase 6)
 

@@ -1,8 +1,7 @@
 # Architecture
 
-Status: **Phases 1 to 5 and 6.1 approved; phase 6.2 (movement and capture animation)
-awaits approval.** Sections below describe the code as built; [PHASE-6.md](PHASE-6.md)
-records how phase 6 was planned and measured.
+Status: **Phases 1 to 6 approved.** Sections below describe the code as built;
+[PHASE-6.md](PHASE-6.md) records how phase 6 was planned and measured.
 Commit conventions are in [COMMITS.md](COMMITS.md); test coverage is specified in
 [TESTING.md](TESTING.md).
 
