@@ -308,8 +308,9 @@ function tweensFor(plan: Plan, events: readonly GameEvent[]): Tween[] {
 /**
  * Transient animation state for the action that was just applied. While it plays,
  * the renderer draws the state from *before* the action, adjusted by what has
- * played so far (`settled`, `hidden`) and the tween in progress. It is never part
- * of game state and can be dropped at any time without affecting the game.
+ * played so far (`settled`, `hidden`, `claimed`) and the tween in progress. It is
+ * never part of game state and can be dropped at any time without affecting the
+ * game. It also holds the camera glide, which outlives any one action.
  */
 export class Playback {
   /** State to draw while playing: the one before the action. */
