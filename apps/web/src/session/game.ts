@@ -6,10 +6,10 @@ import {
   latestInProgress,
   MemoryStorage,
   openBrowserStorage,
+  SAVE_KIND_LABELS,
   SaveStore,
-  SLOT_LABELS,
   summarize,
-  type SlotSummary,
+  type SaveSummary,
 } from '../saves/saveStore';
 import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
 import { currentMotion } from '../ui/motion';
@@ -133,9 +133,10 @@ export function setGameAside(): void {
 
 /**
  * The game the main menu's Continue resumes: the one left for the menu, else
- * the newest save of a game in progress, autosave or slot. Undefined if none.
+ * the newest save of a game in progress, autosave or saved game. Undefined if
+ * none.
  */
-export function continueTarget(): SlotSummary | undefined {
+export function continueTarget(): SaveSummary | undefined {
   if (setAsideAt !== null) return summarize('auto', session.toSave(setAsideAt));
   return latestInProgress(saveStore.list());
 }
@@ -147,7 +148,7 @@ function errorMessage(error: unknown): string {
 /**
  * Resumes the game Continue offers. A game left for the menu comes back as it
  * was, even if its autosave could not be written; any other is loaded from its
- * slot. Throws, with a message written for players, if that fails.
+ * save. Throws, with a message written for players, if that fails.
  */
 export function continueGame(): void {
   if (setAsideAt !== null) {
@@ -157,14 +158,16 @@ export function continueGame(): void {
   }
   const target = latestInProgress(saveStore.list());
   if (target === undefined) throw new Error('There is no game in progress to continue.');
-  const label = SLOT_LABELS[target.slot];
-  const text = saveStore.read(target.slot);
-  if (text === null) throw new Error(`${label} is empty.`);
+  const label = SAVE_KIND_LABELS[target.kind].toLowerCase();
+  const text = saveStore.read(target.id);
+  if (text === null) throw new Error(`The ${label} is no longer there.`);
   let game: RestoredGame;
   try {
     game = readSave(text, ruleset);
   } catch (error) {
-    throw new Error(`${label} could not be loaded. ${errorMessage(error)}`, { cause: error });
+    throw new Error(`The ${label} could not be loaded. ${errorMessage(error)}`, {
+      cause: error,
+    });
   }
   session.load(game);
 }

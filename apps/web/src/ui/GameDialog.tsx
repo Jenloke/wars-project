@@ -3,10 +3,10 @@ import type { RestoredGame } from '@tactics/engine';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { closeDialog, openNewGameDialog } from '../input/interaction';
 import { downloadSave, readSaveFile } from '../saves/saveFiles';
-import { SLOT_IDS, SLOT_LABELS, type SlotId, type SlotSummary } from '../saves/saveStore';
+import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
 import { ruleset, saveStore, savesPersist, session } from '../session/game';
 import { confirmReplace } from './confirmReplace';
-import { describeProgress, formatSavedAt } from './saveSummary';
+import { describeProgress, describeSave, formatSavedAt } from './saveSummary';
 import { Icon } from './SpriteSvg';
 
 interface Status {
@@ -25,20 +25,21 @@ function now(): string {
 interface GameDialogProps {
   /**
    * `saves` saves, loads and exports the game on screen; `load` only loads a
-   * game, from a slot or a file, for the main menu where no game is on screen.
+   * game, from a save or a file, for the main menu where no game is on screen.
    */
   readonly mode: 'saves' | 'load';
 }
 
 /**
- * Save slots, file export and import, and new game. A native modal `<dialog>`, so
- * the browser traps focus, closes it on Escape and makes the map inert behind it.
+ * Every save, newest first, with a new save, file export and import, and new
+ * game. A native modal `<dialog>`, so the browser traps focus, closes it on
+ * Escape and makes the map inert behind it.
  */
 export function GameDialog({ mode }: GameDialogProps) {
   const saving = mode === 'saves';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [slots, setSlots] = useState<readonly SlotSummary[]>(() => saveStore.list());
+  const [saves, setSaves] = useState<readonly SaveSummary[]>(() => saveStore.list());
   const [status, setStatus] = useState<Status | null>(null);
 
   useEffect(() => {
@@ -47,50 +48,62 @@ export function GameDialog({ mode }: GameDialogProps) {
   }, []);
 
   const close = () => dialogRef.current?.close();
-  const refresh = () => setSlots(saveStore.list());
+  const refresh = () => setSaves(saveStore.list());
   const report = (tone: Status['tone'], text: string) => setStatus({ tone, text });
 
-  /** Puts `game` in play, from a slot or (with no `slot`) a file. */
-  const replaceGame = (game: RestoredGame, slot?: SlotId) => {
-    if (!confirmReplace(slot)) return;
+  /** Puts `game` in play, from a save or (with no `from`) a file. */
+  const replaceGame = (game: RestoredGame, from?: SaveSummary) => {
+    if (!confirmReplace(from?.id)) return;
     session.load(game);
     close();
   };
 
-  const saveTo = (slot: SlotId) => {
-    const occupied = slots.some((summary) => summary.slot === slot);
-    if (occupied && !window.confirm(`Overwrite ${SLOT_LABELS[slot]}?`)) return;
+  const saveNew = () => {
     try {
-      saveStore.write(slot, session.toSave(now()));
+      saveStore.create('manual', session.toSave(now()));
       refresh();
-      report('info', `Saved to ${SLOT_LABELS[slot]}.`);
+      report('info', 'Saved the game as a new save.');
     } catch (error) {
       report('error', errorMessage(error));
     }
   };
 
-  const loadFrom = (slot: SlotId) => {
-    const text = saveStore.read(slot);
+  const saveOver = (summary: SaveSummary) => {
+    const name = describeSave(summary);
+    if (!window.confirm(`Save over ${name}?`)) return;
+    try {
+      saveStore.write(summary.id, session.toSave(now()));
+      refresh();
+      report('info', `Saved over ${name}.`);
+    } catch (error) {
+      report('error', errorMessage(error));
+    }
+  };
+
+  const loadFrom = (summary: SaveSummary) => {
+    const name = describeSave(summary);
+    const text = saveStore.read(summary.id);
     if (text === null) {
       refresh();
-      report('error', `${SLOT_LABELS[slot]} is empty.`);
+      report('error', `Could not find ${name}.`);
       return;
     }
     let game: RestoredGame;
     try {
       game = readSave(text, ruleset);
     } catch (error) {
-      report('error', `${SLOT_LABELS[slot]} could not be loaded. ${errorMessage(error)}`);
+      report('error', `Could not load ${name}. ${errorMessage(error)}`);
       return;
     }
-    replaceGame(game, slot);
+    replaceGame(game, summary);
   };
 
-  const remove = (slot: SlotId) => {
-    if (!window.confirm(`Delete ${SLOT_LABELS[slot]}? This cannot be undone.`)) return;
-    saveStore.remove(slot);
+  const remove = (summary: SaveSummary) => {
+    const name = describeSave(summary);
+    if (!window.confirm(`Delete ${name}? This cannot be undone.`)) return;
+    saveStore.remove(summary.id);
     refresh();
-    report('info', `Deleted ${SLOT_LABELS[slot]}.`);
+    report('info', `Deleted ${name}.`);
   };
 
   const exportFile = () => {
@@ -132,65 +145,80 @@ export function GameDialog({ mode }: GameDialogProps) {
 
       {!savesPersist && (
         <p className="dialog-notice">
-          This browser is blocking storage, so slots last only until the page closes. Export to a
+          This browser is blocking storage, so saves last only until the page closes. Export to a
           file to keep a game.
         </p>
       )}
 
-      <ul className="slot-list">
-        {SLOT_IDS.map((slot) => {
-          const summary = slots.find((candidate) => candidate.slot === slot);
-          const label = SLOT_LABELS[slot];
-          return (
-            <li key={slot} className="slot">
-              <div className="slot-info">
-                <span className="slot-name">{label}</span>
-                {summary === undefined ? (
-                  <span className="muted">Empty</span>
-                ) : (
-                  <>
-                    <span>{describeProgress(summary)}</span>
-                    <span className="muted slot-time">{formatSavedAt(summary.savedAt)}</span>
-                  </>
-                )}
-              </div>
-              <div className="slot-actions">
-                {saving && slot !== 'auto' && (
+      {saving && (
+        <div className="slot slot-new">
+          <div className="slot-info">
+            <span className="slot-name">New save</span>
+            <span className="muted">Keeps the game as it stands, beside your other saves</span>
+          </div>
+          <div className="slot-actions">
+            <button
+              type="button"
+              className="with-icon"
+              onClick={saveNew}
+              aria-label="Save as a new save"
+            >
+              <Icon name="save" />
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      {saves.length === 0 ? (
+        <p className="slot-empty muted">No saves yet.</p>
+      ) : (
+        <ul className="slot-list" aria-label="Saves">
+          {saves.map((summary) => {
+            const name = describeSave(summary);
+            return (
+              <li key={summary.id} className="slot">
+                <div className="slot-info">
+                  <span className="slot-name">{SAVE_KIND_LABELS[summary.kind]}</span>
+                  <span>{describeProgress(summary)}</span>
+                  <span className="muted slot-time">{formatSavedAt(summary.savedAt)}</span>
+                </div>
+                <div className="slot-actions">
+                  {saving && summary.kind === 'manual' && (
+                    <button
+                      type="button"
+                      className="with-icon"
+                      onClick={() => saveOver(summary)}
+                      aria-label={`Save over ${name}`}
+                    >
+                      <Icon name="save" />
+                      Save
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="with-icon"
-                    onClick={() => saveTo(slot)}
-                    aria-label={`Save to ${label}`}
+                    onClick={() => loadFrom(summary)}
+                    aria-label={`Load ${name}`}
                   >
-                    <Icon name="save" />
-                    Save
+                    <Icon name="open" />
+                    Load
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="with-icon"
-                  onClick={() => loadFrom(slot)}
-                  disabled={summary === undefined}
-                  aria-label={`Load ${label}`}
-                >
-                  <Icon name="open" />
-                  Load
-                </button>
-                <button
-                  type="button"
-                  className="icon-button danger"
-                  onClick={() => remove(slot)}
-                  disabled={summary === undefined}
-                  aria-label={`Delete ${label}`}
-                  title="Delete"
-                >
-                  <Icon name="delete" />
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+                  <button
+                    type="button"
+                    className="icon-button danger"
+                    onClick={() => remove(summary)}
+                    aria-label={`Delete ${name}`}
+                    title="Delete"
+                  >
+                    <Icon name="delete" />
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <p className="dialog-status" role="status" data-tone={status?.tone}>
         {status?.text}

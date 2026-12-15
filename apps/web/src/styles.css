@@ -1272,13 +1272,27 @@ button.with-icon .sprite {
   border-radius: 8px;
 }
 
+/* Every save, newest first. Scrolls on its own, so the new save row above it
+   and the footer below stay in view however many saves there are. */
 .slot-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: min(52dvh, 440px);
   margin: 0;
   padding: 0 16px;
+  overflow-y: auto;
   list-style: none;
+}
+
+.slot-new {
+  margin: 0 16px 8px;
+  border-style: dashed;
+}
+
+.slot-empty {
+  margin: 0 16px;
+  padding: 10px 12px;
 }
 
 .slot {

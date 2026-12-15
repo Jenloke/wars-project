@@ -3,7 +3,7 @@ import type { GameState } from '@tactics/engine';
 import { sprites, type TeamRamp } from '@tactics/sprites';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { openLoadDialog, openNewGameDialog } from '../input/interaction';
-import { SLOT_LABELS, type SlotSummary } from '../saves/saveStore';
+import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
 import { armiesFor, PORTRAIT_FALLBACK } from '../session/armies';
 import {
   continueGame,
@@ -61,7 +61,7 @@ function errorMessage(error: unknown): string {
 }
 
 /** The commanders of a saved game's sides, the side to move in front. */
-function SavedSides({ summary }: { summary: SlotSummary }) {
+function SavedSides({ summary }: { summary: SaveSummary }) {
   const armies = summaryArmies(summary);
   if (armies.length === 0) return null;
   return (
@@ -183,7 +183,7 @@ export function TitleScreen() {
                 <>
                   <span className="title-detail title-progress">{describeProgress(target)}</span>
                   <span className="title-detail">
-                    {SLOT_LABELS[target.slot]} · {formatSavedAt(target.savedAt)}
+                    {SAVE_KIND_LABELS[target.kind]} · {formatSavedAt(target.savedAt)}
                   </span>
                 </>
               )
@@ -202,7 +202,7 @@ export function TitleScreen() {
             icon="open"
             label="Load game"
             onSelect={openLoadDialog}
-            detail={<span className="title-detail">From a save slot or a file</span>}
+            detail={<span className="title-detail">From your saves or a file</span>}
           />
         </nav>
 
