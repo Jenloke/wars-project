@@ -2,8 +2,8 @@ import { NO_TILE, type GameEvent, type TileIndex } from '@tactics/engine';
 import { sprites } from '@tactics/sprites';
 import { useEffect, useRef, useState } from 'react';
 import { DEV_TOOLS } from '../devTools';
-import { cancel, clickTile, moveCursor, panBy, zoomBy } from '../input/interaction';
-import { clampCamera, panToTile, tileAtPoint } from '../render/camera';
+import { cancel, clickTile, glideTo, moveCursor, panBy, zoomBy } from '../input/interaction';
+import { clampCamera, followMove, tileAtPoint } from '../render/camera';
 import { startDevOverlay } from '../render/devOverlay';
 import { playback } from '../render/playback';
 import { createRenderer, idleFrameAt, type Renderer } from '../render/renderer';
@@ -12,6 +12,16 @@ import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
 
 /** Pointer travel, in CSS pixels, before a press becomes a pan instead of a click. */
 const DRAG_THRESHOLD = 6;
+
+/** The two ends of an action, to frame on screen: a move's start and end, or an attacker and its target. */
+function endsOf(events: readonly GameEvent[], focus: TileIndex): readonly [TileIndex, TileIndex] {
+  for (const event of events) {
+    if (event.type === 'UnitMoved')
+      return [event.from, event.path[event.path.length - 1] ?? event.from];
+    if (event.type === 'Attacked') return [event.from, event.target];
+  }
+  return [focus, focus];
+}
 
 /** Where an action happened: where its unit ended up, or what it hit or built. */
 function focusOf(events: readonly GameEvent[]): TileIndex {
@@ -110,17 +120,16 @@ export function GameCanvas() {
         if (playback.active) useUiStore.setState({ animating: true });
       }
 
-      // Follow the computer's moves: bring each into view and point the cursor
-      // at it, so the info panel shows the unit that just acted.
+      // Follow the computer's moves: glide to show each, both ends if they fit,
+      // and point the cursor at it, so the info panel shows the unit that acted.
       if (previous.players[previous.activePlayer]!.controller !== 'ai') return;
       const tile = focusOf(events);
       if (tile === NO_TILE) return;
       const { camera, viewport } = useUiStore.getState();
-      const panned = panToTile(camera, viewport, tile, next.width);
-      useUiStore.setState({
-        cursor: tile,
-        camera: clampCamera(panned, viewport, next.width, next.height),
-      });
+      const [from, to] = endsOf(events, tile);
+      const followed = followMove(camera, viewport, from, to, next.width);
+      useUiStore.setState({ cursor: tile });
+      if (followed !== camera) glideTo(clampCamera(followed, viewport, next.width, next.height));
     });
 
     // Sprites are vector art bundled with the code, so drawing can start at once.
