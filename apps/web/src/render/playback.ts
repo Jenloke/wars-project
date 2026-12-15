@@ -14,6 +14,7 @@ import {
   HOP_MS,
   pathPoint,
   PUFF_MS,
+  sideFacing,
   SlidePath,
   travel,
   travelFacing,
@@ -31,6 +32,8 @@ export type Tween =
       readonly style: MotionStyle;
       /** The tile it ends on. */
       readonly to: TileIndex;
+      /** True when it comes out of a transport, fading in as it goes. */
+      readonly fadeIn: boolean;
       readonly duration: number;
     }
   | {
@@ -46,6 +49,16 @@ export type Tween =
       readonly unit: UnitId;
       readonly at: TileIndex;
       /** The way it faced as it arrived. */
+      readonly facing: number;
+      readonly duration: number;
+    }
+  | {
+      /** A unit fades onto a transport or into a unit it joins, which dips under it. */
+      readonly kind: 'fadeInto';
+      readonly unit: UnitId;
+      readonly into: UnitId;
+      readonly at: TileIndex;
+      /** The way it faces as it fades. */
       readonly facing: number;
       readonly duration: number;
     }
@@ -98,7 +111,12 @@ interface Plan {
 }
 
 /** A slide through `tiles`, starting with the tile the unit leaves. */
-function slide(plan: Plan, unit: UnitId, tiles: readonly TileIndex[]): Tween | null {
+function slide(
+  plan: Plan,
+  unit: UnitId,
+  tiles: readonly TileIndex[],
+  fadeIn = false,
+): Tween | null {
   const mover = plan.previous.units[unit] ?? plan.next.units[unit];
   if (mover === undefined || tiles.length < 2) return null;
   // Reduced motion takes bends square and glides without bobbing.
@@ -115,15 +133,21 @@ function slide(plan: Plan, unit: UnitId, tiles: readonly TileIndex[]): Tween | n
     travel: motion,
     style,
     to: tiles[tiles.length - 1]!,
+    fadeIn,
     duration: motion.duration,
   };
+}
+
+/** The way a unit faces as it arrives at the end of `arrival`. */
+function arrivalFacing(plan: Plan, arrival: Extract<Tween, { kind: 'slide' }>): number {
+  const owner = (plan.previous.units[arrival.unit] ?? plan.next.units[arrival.unit])!.owner;
+  return travelFacing(arrival.path.pointAt(arrival.path.length, pathPoint()).facing, owner);
 }
 
 /** A unit that has just arrived settles where it stopped, unless motion is reduced. */
 function settle(plan: Plan, arrival: Tween | null): Tween | null {
   if (arrival?.kind !== 'slide' || !plan.flourish) return null;
-  const owner = (plan.previous.units[arrival.unit] ?? plan.next.units[arrival.unit])!.owner;
-  const facing = travelFacing(arrival.path.pointAt(arrival.path.length, pathPoint()).facing, owner);
+  const facing = arrivalFacing(plan, arrival);
   const duration = MOTION_TIMING.settle * plan.scale;
   return { kind: 'settle', unit: arrival.unit, at: arrival.to, facing, duration };
 }
@@ -170,9 +194,33 @@ function tweensFor(plan: Plan, events: readonly GameEvent[]): Tween[] {
       case 'Unloaded': {
         const carrier = next.units[event.from];
         if (carrier === undefined) break;
-        const arrival = slide(plan, event.unit, [carrier.pos, event.to]);
+        const arrival = slide(plan, event.unit, [carrier.pos, event.to], true);
         add(arrival);
         add(settle(plan, arrival));
+        break;
+      }
+      case 'Loaded':
+      case 'Joined': {
+        const host = next.units[event.into];
+        if (host === undefined || host.pos === NO_TILE) break;
+        // It keeps facing the way it arrived, if it moved to get there.
+        let arrival: Tween | undefined;
+        for (const tween of tweens) {
+          if (tween.kind === 'slide' && tween.unit === event.unit) arrival = tween;
+        }
+        const mover = plan.previous.units[event.unit];
+        const facing =
+          arrival?.kind === 'slide'
+            ? arrivalFacing(plan, arrival)
+            : sideFacing(mover?.owner ?? host.owner);
+        add({
+          kind: 'fadeInto',
+          unit: event.unit,
+          into: event.into,
+          at: host.pos,
+          facing,
+          duration: MOTION_TIMING.fade * scale,
+        });
         break;
       }
       case 'Attacked':
@@ -216,7 +264,7 @@ export class Playback {
   base: GameState | null = null;
   /** Units that have finished moving, and the tile they now stand on. */
   readonly settled = new Map<UnitId, TileIndex>();
-  /** Units that have been destroyed so far. */
+  /** Units that have been destroyed, or have boarded or joined another, so far. */
   readonly hidden = new Set<UnitId>();
   current: Tween | null = null;
   /** Progress of `current`, 0..1. */
@@ -244,6 +292,8 @@ export class Playback {
         return false;
       case 'dim':
         return current.units.includes(id);
+      case 'fadeInto':
+        return current.unit === id || current.into === id;
       default:
         return current.unit === id;
     }
@@ -273,12 +323,18 @@ export class Playback {
     this.begin(0, now);
   }
 
+  /** Stops at once and forgets what played. */
   stop(): void {
-    this.base = null;
-    this.current = null;
+    this.end();
     this.queue = [];
     this.settled.clear();
     this.hidden.clear();
+  }
+
+  /** Stops drawing, keeping what played until the next action. */
+  private end(): void {
+    this.base = null;
+    this.current = null;
   }
 
   /** Advances to `now`. Returns true while there is still something to draw. */
@@ -291,7 +347,7 @@ export class Playback {
       }
       this.finish(this.current);
       if (this.index + 1 >= this.queue.length) {
-        this.stop();
+        this.end();
         return false;
       }
       this.begin(this.index + 1, this.startedAt + this.current.duration);
@@ -314,6 +370,7 @@ export class Playback {
 
   private finish(tween: Tween): void {
     if (tween.kind === 'slide') this.settled.set(tween.unit, tween.to);
+    else if (tween.kind === 'fadeInto') this.hidden.add(tween.unit);
   }
 }
 

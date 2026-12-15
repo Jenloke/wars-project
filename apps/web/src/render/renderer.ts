@@ -350,6 +350,8 @@ export function createRenderer(
         posed.facing = travelFacing(point.facing, unit.owner);
         posed.rise = bobAt(distance, current.travel.paceAt(playback.elapsed), current.style);
         posed.moving = true;
+        // Out of a transport: it fades in over the first third of the way.
+        if (current.fadeIn) posed.alpha = Math.min(1, progress * 3);
         const step = strideFrame(distance, current.style.stride);
         drawUnit(state, unit, originX + point.x * tile, originY + point.y * tile, step, posed);
         return;
@@ -359,6 +361,28 @@ export function createRenderer(
         const posed = atRest(unit);
         posed.rise = -SETTLE_DIP * Math.sin(Math.PI * progress);
         if (progress < 0.5) posed.facing = current.facing;
+        drawUnit(
+          state,
+          unit,
+          tileLeft(current.at, width),
+          tileTop(current.at, width),
+          frame,
+          posed,
+        );
+        return;
+      }
+      case 'fadeInto': {
+        // The transport, or the unit joined, dips as the unit fades onto it.
+        const host = state.units[current.into];
+        const hostAt = host === undefined ? NO_TILE : (playback.settled.get(host.id) ?? host.pos);
+        if (host !== undefined && hostAt !== NO_TILE) {
+          const posed = atRest(host);
+          posed.rise = -SETTLE_DIP * Math.sin(Math.PI * progress);
+          drawUnit(state, host, tileLeft(hostAt, width), tileTop(hostAt, width), frame, posed);
+        }
+        const posed = atRest(unit);
+        posed.facing = current.facing;
+        posed.alpha = 1 - progress;
         drawUnit(
           state,
           unit,

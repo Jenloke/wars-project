@@ -93,4 +93,72 @@ describe('playback', () => {
     const { playback } = play(moved, { type: 'EndTurn' });
     expect(playback.active).toBe(false);
   });
+
+  it('fades a unit onto its transport, which dips, and out of it when unloaded', () => {
+    // The infantry at (7, 2) walks through the woods to the copter at (6, 4).
+    const infantry = unitAt(start, 7, 2);
+    const copter = unitAt(start, 6, 4);
+    const boarding = play(start, {
+      type: 'Load',
+      unit: infantry,
+      path: [tile(7, 3), tile(7, 4), tile(6, 4)],
+    });
+    expect(kinds(boarding.playback.tweens)).toEqual(['slide', 'fadeInto']);
+    expect(boarding.playback.tweens[1]).toEqual({
+      kind: 'fadeInto',
+      unit: infantry,
+      into: copter,
+      at: tile(6, 4),
+      // It last went west, so it fades facing west.
+      facing: -1,
+      duration: MOTION_TIMING.fade,
+    });
+    // Once faded it is gone from the board, and the copter is drawn dipping meanwhile.
+    const { playback } = boarding;
+    playback.update(playback.tweens[0]!.duration + 1);
+    expect(playback.draws(copter)).toBe(true);
+    playback.update(playback.tweens[0]!.duration + MOTION_TIMING.fade + 1);
+    expect(playback.hidden.has(infantry)).toBe(true);
+
+    const unloading = play(boarding.next, {
+      type: 'Unload',
+      unit: copter,
+      path: [],
+      drops: [{ cargo: infantry, to: tile(6, 5) }],
+    });
+    expect(kinds(unloading.playback.tweens)).toEqual(['slide', 'settle', 'dim']);
+    expect(unloading.playback.tweens[0]).toMatchObject({
+      unit: infantry,
+      to: tile(6, 5),
+      fadeIn: true,
+    });
+    // The copter acted; the infantry had already, when it boarded.
+    expect(unloading.playback.tweens[2]).toMatchObject({ units: [copter] });
+  });
+
+  it('fades a unit into the unit it joins', () => {
+    // A second, damaged infantry beside the first, which is damaged too.
+    const infantry = unitAt(start, 7, 2);
+    const partner = start.nextUnitId;
+    const occupant = start.occupant.slice();
+    occupant[tile(7, 4)] = partner;
+    const state: GameState = {
+      ...start,
+      nextUnitId: partner + 1,
+      occupant,
+      units: {
+        ...start.units,
+        [infantry]: { ...start.units[infantry]!, hp: 40 },
+        [partner]: { ...start.units[infantry]!, id: partner, pos: tile(7, 4), hp: 30 },
+      },
+    };
+    const { playback } = play(state, {
+      type: 'Join',
+      unit: infantry,
+      path: [tile(7, 3), tile(7, 4)],
+    });
+    expect(kinds(playback.tweens)).toEqual(['slide', 'fadeInto', 'dim']);
+    expect(playback.tweens[1]).toMatchObject({ unit: infantry, into: partner, at: tile(7, 4) });
+    expect(playback.tweens[2]).toMatchObject({ units: [partner], tiles: [tile(7, 4)] });
+  });
 });
