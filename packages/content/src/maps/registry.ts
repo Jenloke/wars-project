@@ -131,6 +131,15 @@ export class MapRegistry {
     return map;
   }
 
+  /** Takes a map out, such as one the player deleted. Does nothing if it is not there. */
+  remove(id: string): void {
+    this.maps.delete(id);
+  }
+
+  has(id: string): boolean {
+    return this.maps.has(id);
+  }
+
   get(id: string): MapData {
     const map = this.maps.get(id);
     if (map === undefined) throw new Error(`Unknown map "${id}"`);

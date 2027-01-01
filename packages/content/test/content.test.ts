@@ -469,6 +469,18 @@ describe('mapToAscii', () => {
   });
 });
 
+describe('the map registry', () => {
+  it('takes maps out again, and one registered under the same ID replaces the last', () => {
+    const registry = new MapRegistry(ruleset);
+    registry.register(twinFords);
+    registry.register({ ...twinFords, name: 'Redrawn' });
+    expect(registry.list().map((map) => map.name)).toEqual(['Redrawn']);
+    registry.remove('twinFords');
+    registry.remove('twinFords');
+    expect([registry.has('twinFords'), registry.list()]).toEqual([false, []]);
+  });
+});
+
 describe('Twin Fords', () => {
   const at = (x: number, y: number) => twinFords.tiles[y * twinFords.width + x];
   const coordsOf = (terrainId: string, owner: number | null) =>
