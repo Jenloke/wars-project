@@ -179,7 +179,7 @@ function compareDropFirst(a: SaveSummary, b: SaveSummary): number {
   return -compareNewestFirst(a, b);
 }
 
-function isQuotaError(error: unknown): boolean {
+export function isQuotaError(error: unknown): boolean {
   return (
     error instanceof DOMException &&
     (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED')
