@@ -1,3 +1,4 @@
+import { maps } from '@tactics/content';
 import { NO_TILE } from '@tactics/engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newDraft, type MapDraft } from '../src/editor/draft';
@@ -17,7 +18,7 @@ import {
   undo,
   useEditorStore,
 } from '../src/editor/editorStore';
-import { mapStore } from '../src/session/game';
+import { mapStore, syncPlayerMaps } from '../src/session/game';
 
 // The session's autosave listens to the page as it is imported; these stand in
 // for the page in Node, hoisted above the imports.
@@ -203,5 +204,31 @@ describe('saving', () => {
     vi.advanceTimersByTime(5000);
     expect(mapStore.list()).toEqual([]);
     expect(get().draft.id).not.toBe(id);
+  });
+});
+
+describe('playing the player’s maps', () => {
+  const finish = () => {
+    setBrush({ kind: 'terrain', terrain: 'hq' });
+    setOwner(0);
+    stroke(0);
+    setOwner(1);
+    stroke(79);
+    flushMap();
+  };
+
+  it('offers only the playable ones for a new game, as they are now', () => {
+    const { id } = get().draft;
+    stroke(1);
+    flushMap();
+    syncPlayerMaps();
+    expect(maps.has(id)).toBe(false);
+    finish();
+    syncPlayerMaps();
+    expect(maps.get(id).tiles[0]).toBe('hq');
+    deleteMap(id);
+    syncPlayerMaps();
+    expect(maps.has(id)).toBe(false);
+    expect(maps.list().map((map) => map.id)).toEqual(['twinFords', 'ternReach']);
   });
 });

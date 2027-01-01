@@ -1,7 +1,8 @@
 import { commanderProfile, maps } from '@tactics/content';
-import type { ControllerKind } from '@tactics/engine';
+import type { ControllerKind, MapData } from '@tactics/engine';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { closeDialog } from '../input/interaction';
+import { isPlayerMapId } from '../saves/mapStore';
 import { armiesFor, portraitOf } from '../session/armies';
 import {
   DEFAULT_STYLE_CHOICE,
@@ -16,6 +17,7 @@ import {
   ruleset,
   session,
   startNewGame,
+  syncPlayerMaps,
 } from '../session/game';
 import { armyStyle } from './armyStyle';
 import { CommanderDetails, summaryOf } from './CommanderDetails';
@@ -86,14 +88,26 @@ function describeSeats(seats: readonly Seat[], styles: readonly string[]): strin
   return `${people} people on this device against the computer${style}.`;
 }
 
+function MapOptions({ options }: { options: readonly MapData[] }) {
+  return options.map((option) => (
+    <option key={option.id} value={option.id}>
+      {option.name} · {option.width}×{option.height} · {option.players.length} players
+    </option>
+  ));
+}
+
 /**
- * Sets up a new game: the map, who plays each side (and, for the computer, in
+ * Sets up a new game: the map, shipped or the player's own, who plays each side (and, for the computer, in
  * which playstyle), and the commander leading it. A side's army and colours
  * follow its commander. A native modal `<dialog>`, like the save dialog.
  */
 export function NewGameDialog() {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const available = maps.list();
+  const [available] = useState(() => {
+    syncPlayerMaps(); // maps may have been made, changed or deleted since
+    return maps.list();
+  });
+  const own = available.filter((option) => isPlayerMapId(option.id));
   const [mapId, setMapId] = useState(() =>
     available.some((map) => map.id === session.map.id) ? session.map.id : available[0]!.id,
   );
@@ -176,11 +190,12 @@ export function NewGameDialog() {
           <label className="field">
             <span>Map</span>
             <select value={mapId} onChange={(event) => chooseMap(event.currentTarget.value)}>
-              {available.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name} · {option.width}×{option.height} · {option.players.length} players
-                </option>
-              ))}
+              <MapOptions options={available.filter((option) => !own.includes(option))} />
+              {own.length > 0 && (
+                <optgroup label="Your maps">
+                  <MapOptions options={own} />
+                </optgroup>
+              )}
             </select>
           </label>
 

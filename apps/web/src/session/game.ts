@@ -1,8 +1,14 @@
 import { profileFor } from '@tactics/ai';
-import { DEFAULT_MAP_ID, maps, readSave, ruleset as rawRuleset } from '@tactics/content';
+import {
+  DEFAULT_MAP_ID,
+  maps,
+  readSave,
+  ruleset as rawRuleset,
+  validateMap,
+} from '@tactics/content';
 import { compileRuleset, type ControllerKind, type RestoredGame } from '@tactics/engine';
 import { startAutosave } from '../saves/autosave';
-import { MapStore } from '../saves/mapStore';
+import { isPlayerMapId, MapStore } from '../saves/mapStore';
 import {
   latestInProgress,
   MemoryStorage,
@@ -48,6 +54,17 @@ export const savesPersist = browserStorage !== null;
 export const saveStore = new SaveStore(storage);
 /** The maps made in the map editor. */
 export const mapStore = new MapStore(storage);
+
+/**
+ * Offers the player's maps for new games as they are now stored: those that can
+ * be played are registered, last saved first, in place of any from before.
+ */
+export function syncPlayerMaps(): void {
+  for (const { id } of maps.list()) if (isPlayerMapId(id)) maps.remove(id);
+  for (const { map } of mapStore.list()) {
+    if (map !== null && validateMap(map, rawRuleset).length === 0) maps.register(map);
+  }
+}
 
 /**
  * Resolves once the board can show another computer move: the game is on
