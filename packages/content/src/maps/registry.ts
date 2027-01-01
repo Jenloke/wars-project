@@ -1,35 +1,66 @@
 import type { MapData, RawRuleset } from '@tactics/engine';
 import { mapSchema } from '../schemas';
 
+/** What is wrong with a map, for code that acts on problems rather than printing them. */
+export type MapProblemKind =
+  | 'unknownTerrain'
+  | 'notProperty'
+  | 'duplicateProperty'
+  | 'propertyOwner'
+  | 'missingProperty'
+  | 'hqCount'
+  | 'unknownUnit'
+  | 'unitOwner'
+  | 'stackedUnits';
+
+export interface MapProblem {
+  readonly kind: MapProblemKind;
+  /** For developers and file errors. The editor writes its own from the other fields. */
+  readonly message: string;
+  /** Flat tile index the problem is at, if it is at one. */
+  readonly tile?: number;
+  /** Player slot the problem is about, for `hqCount`. */
+  readonly player?: number;
+  /** How many HQs that player has, for `hqCount`. */
+  readonly count?: number;
+}
+
 /**
- * Checks a map against a ruleset beyond what the schema can express. Returns a
- * list of problems; an empty list means the map is playable.
+ * Checks a map against a ruleset beyond what the schema can express. An empty
+ * list means the map is playable.
  */
-export function validateMap(map: MapData, ruleset: RawRuleset): string[] {
-  const problems: string[] = [];
+export function checkMap(map: MapData, ruleset: RawRuleset): MapProblem[] {
+  const problems: MapProblem[] = [];
   const terrainById = new Map(ruleset.terrain.map((t) => [t.id, t]));
-  const unitIds = new Set(ruleset.units.map((u) => u.id));
+  const unitById = new Map(ruleset.units.map((u) => [u.id, u]));
 
   map.tiles.forEach((id, tile) => {
-    if (!terrainById.has(id)) problems.push(`Tile ${tile} uses unknown terrain "${id}"`);
+    if (!terrainById.has(id)) {
+      const message = `Tile ${tile} uses unknown terrain "${id}"`;
+      problems.push({ kind: 'unknownTerrain', message, tile });
+    }
   });
 
   const listed = new Set<number>();
   const hqCount = new Array<number>(map.players.length).fill(0);
   for (const property of map.properties) {
     const tile = property.y * map.width + property.x;
+    const at = `(${property.x},${property.y})`;
     const def = terrainById.get(map.tiles[tile] ?? '');
     if (def?.property === undefined) {
-      problems.push(`Property at (${property.x},${property.y}) is not on property terrain`);
+      const message = `Property at ${at} is not on property terrain`;
+      problems.push({ kind: 'notProperty', message, tile });
       continue;
     }
     if (listed.has(tile)) {
-      problems.push(`Property at (${property.x},${property.y}) is listed twice`);
+      const message = `Property at ${at} is listed twice`;
+      problems.push({ kind: 'duplicateProperty', message, tile });
     }
     listed.add(tile);
     if (property.owner !== null) {
       if (property.owner >= map.players.length) {
-        problems.push(`Property at (${property.x},${property.y}) has no such owner`);
+        const message = `Property at ${at} has no such owner`;
+        problems.push({ kind: 'propertyOwner', message, tile });
       } else if (def.property.isHq) {
         hqCount[property.owner] = (hqCount[property.owner] ?? 0) + 1;
       }
@@ -38,22 +69,39 @@ export function validateMap(map: MapData, ruleset: RawRuleset): string[] {
 
   map.tiles.forEach((id, tile) => {
     if (terrainById.get(id)?.property !== undefined && !listed.has(tile)) {
-      problems.push(`Property terrain at tile ${tile} is missing from the property list`);
+      const message = `Property terrain at tile ${tile} is missing from the property list`;
+      problems.push({ kind: 'missingProperty', message, tile });
     }
   });
-  hqCount.forEach((count, slot) => {
-    if (count !== 1) problems.push(`Player ${slot} has ${count} HQs, expected exactly 1`);
+  hqCount.forEach((count, player) => {
+    if (count !== 1) {
+      const message = `Player ${player} has ${count} HQs, expected exactly 1`;
+      problems.push({ kind: 'hqCount', message, player, count });
+    }
   });
 
   const occupied = new Set<number>();
   for (const unit of map.units) {
     const tile = unit.y * map.width + unit.x;
-    if (!unitIds.has(unit.type)) problems.push(`Unknown unit type "${unit.type}"`);
-    if (unit.owner >= map.players.length) problems.push(`Unit at tile ${tile} has no such owner`);
-    if (occupied.has(tile)) problems.push(`Two units share tile ${tile}`);
+    const def = unitById.get(unit.type);
+    if (def === undefined) {
+      problems.push({ kind: 'unknownUnit', message: `Unknown unit type "${unit.type}"`, tile });
+    }
+    if (unit.owner >= map.players.length) {
+      const message = `Unit at tile ${tile} has no such owner`;
+      problems.push({ kind: 'unitOwner', message, tile });
+    }
+    if (occupied.has(tile)) {
+      problems.push({ kind: 'stackedUnits', message: `Two units share tile ${tile}`, tile });
+    }
     occupied.add(tile);
   }
   return problems;
+}
+
+/** The problems `checkMap` finds, as messages. */
+export function validateMap(map: MapData, ruleset: RawRuleset): string[] {
+  return checkMap(map, ruleset).map((problem) => problem.message);
 }
 
 /** Holds every loadable map. Maps of any size can be registered at runtime. */

@@ -28,7 +28,13 @@ export {
   type PowerSummary,
 } from './commanderText';
 export { factions, type Faction } from './factions';
-export { MapRegistry, validateMap } from './maps/registry';
+export {
+  checkMap,
+  MapRegistry,
+  validateMap,
+  type MapProblem,
+  type MapProblemKind,
+} from './maps/registry';
 export {
   asciiToMap,
   defaultLegend,

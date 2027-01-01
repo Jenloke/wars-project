@@ -1,7 +1,15 @@
-import { applyAction, compileRuleset, createGame, NO_DAMAGE, type Action } from '@tactics/engine';
+import {
+  applyAction,
+  compileRuleset,
+  createGame,
+  NO_DAMAGE,
+  type Action,
+  type MapData,
+} from '@tactics/engine';
 import { describe, expect, it } from 'vitest';
 import {
   asciiToMap,
+  checkMap,
   DEFAULT_MOTION,
   maps,
   MapRegistry,
@@ -406,6 +414,26 @@ describe('map validation', () => {
   it('rejects malformed JSON maps', () => {
     expect(() => new MapRegistry(ruleset).register({ ...twinFords, tiles: ['sea'] })).toThrow();
     expect(() => new MapRegistry(ruleset).register({ ...twinFords, formatVersion: 2 })).toThrow();
+  });
+});
+
+describe('checkMap', () => {
+  const kinds = (map: MapData) => checkMap(map, ruleset).map((problem) => problem.kind);
+
+  it('names each problem by kind, tile and player, so the editor can act on it', () => {
+    expect(checkMap(twinFords, ruleset)).toEqual([]);
+    const noHq = { ...twinFords, tiles: twinFords.tiles.map((id) => (id === 'hq' ? 'city' : id)) };
+    expect(checkMap(noHq, ruleset)).toMatchObject([
+      { kind: 'hqCount', player: 0, count: 0 },
+      { kind: 'hqCount', player: 1, count: 0 },
+    ]);
+    const first = twinFords.properties[0]!;
+    expect(kinds({ ...twinFords, properties: [...twinFords.properties, first] })).toContain(
+      'duplicateProperty',
+    );
+    expect(kinds({ ...twinFords, properties: twinFords.properties.slice(1) })).toContain(
+      'missingProperty',
+    );
   });
 });
 
