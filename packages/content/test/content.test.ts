@@ -435,6 +435,16 @@ describe('checkMap', () => {
       'missingProperty',
     );
   });
+
+  it('refuses a unit on terrain it cannot enter', () => {
+    const at = (type: string, x: number, y: number) =>
+      checkMap({ ...twinFords, units: [{ x, y, type, owner: 0 }] }, ruleset);
+    expect(at('tank', 2, 2)).toEqual([]);
+    expect(at('fighter', 0, 0)).toEqual([]);
+    expect(at('tank', 0, 0)).toEqual([
+      { kind: 'unitTerrain', message: 'Tank at tile 0 cannot stand on Sea', tile: 0 },
+    ]);
+  });
 });
 
 describe('Twin Fords', () => {

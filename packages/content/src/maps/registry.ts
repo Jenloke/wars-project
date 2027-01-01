@@ -11,7 +11,8 @@ export type MapProblemKind =
   | 'hqCount'
   | 'unknownUnit'
   | 'unitOwner'
-  | 'stackedUnits';
+  | 'stackedUnits'
+  | 'unitTerrain';
 
 export interface MapProblem {
   readonly kind: MapProblemKind;
@@ -95,6 +96,15 @@ export function checkMap(map: MapData, ruleset: RawRuleset): MapProblem[] {
       problems.push({ kind: 'stackedUnits', message: `Two units share tile ${tile}`, tile });
     }
     occupied.add(tile);
+    const terrain = terrainById.get(map.tiles[tile] ?? '');
+    if (
+      def !== undefined &&
+      terrain !== undefined &&
+      terrain.moveCosts[def.moveType] === undefined
+    ) {
+      const message = `${def.name} at tile ${tile} cannot stand on ${terrain.name}`;
+      problems.push({ kind: 'unitTerrain', message, tile });
+    }
   }
   return problems;
 }
