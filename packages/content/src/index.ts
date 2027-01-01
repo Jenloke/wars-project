@@ -38,6 +38,7 @@ export {
 export {
   asciiToMap,
   defaultLegend,
+  mapToAscii,
   type AsciiLegend,
   type AsciiLegendEntry,
   type AsciiMapMeta,

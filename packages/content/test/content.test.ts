@@ -13,6 +13,7 @@ import {
   DEFAULT_MOTION,
   maps,
   MapRegistry,
+  mapToAscii,
   MAX_CORNER,
   MOTION_TIMING,
   motionByMoveType,
@@ -444,6 +445,27 @@ describe('checkMap', () => {
     expect(at('tank', 0, 0)).toEqual([
       { kind: 'unitTerrain', message: 'Tank at tile 0 cannot stand on Sea', tile: 0 },
     ]);
+  });
+});
+
+describe('mapToAscii', () => {
+  const rowsOf = (text: string) =>
+    text
+      .trim()
+      .split('\n')
+      .map((row) => row.trim());
+
+  it('writes each shipped map as it was drawn', () => {
+    expect(rowsOf(mapToAscii(twinFords))).toEqual(rowsOf(TWIN_FORDS_ASCII));
+    expect(rowsOf(mapToAscii(ternReach))).toEqual(rowsOf(TERN_REACH_ASCII));
+  });
+
+  it('refuses what the legend has no character for', () => {
+    const third = {
+      ...twinFords,
+      properties: twinFords.properties.map((p, i) => (i === 0 ? { ...p, owner: 2 } : p)),
+    };
+    expect(() => mapToAscii(third)).toThrow(/no character for the player 3 hq at \(1,1\)/);
   });
 });
 
