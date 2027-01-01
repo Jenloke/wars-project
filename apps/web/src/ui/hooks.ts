@@ -26,7 +26,8 @@ export function useLeaveLabel(): { readonly label: string; readonly icon: IconNa
   return useUiStore((ui) => ui.playtest) ? LEAVE_PLAYTEST : LEAVE_GAME;
 }
 
-const STEPS: Readonly<Record<string, readonly [number, number]>> = {
+/** Keys that step a cursor across the map, in the game and the map editor. */
+export const STEPS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
   ArrowLeft: [-1, 0],

@@ -1,5 +1,6 @@
-import { useUiStore, type DialogKind } from './store/uiStore';
+import { useUiStore, type DialogKind, type Screen } from './store/uiStore';
 import { CommandBar } from './ui/CommandBar';
+import { EditorScreen } from './ui/EditorScreen';
 import { Forecast } from './ui/Forecast';
 import { GameCanvas } from './ui/GameCanvas';
 import { GameDialog } from './ui/GameDialog';
@@ -31,6 +32,17 @@ function GameScreen() {
   );
 }
 
+function CurrentScreen({ screen }: { screen: Screen }) {
+  switch (screen) {
+    case 'title':
+      return <TitleScreen />;
+    case 'game':
+      return <GameScreen />;
+    case 'editor':
+      return <EditorScreen />;
+  }
+}
+
 function CurrentDialog({ dialog }: { dialog: DialogKind }) {
   switch (dialog) {
     case 'saves':
@@ -48,9 +60,9 @@ function CurrentDialog({ dialog }: { dialog: DialogKind }) {
 }
 
 /**
- * The page: the main menu, which it opens on, or the game, and the dialogs
- * either can open. The dialogs stay mounted across the switch, since starting
- * or loading a game from one changes the screen before it closes.
+ * The page: the main menu, which it opens on, the game or the map editor, and
+ * the dialogs they can open. The dialogs stay mounted across the switch, since
+ * starting or loading a game from one changes the screen before it closes.
  */
 export function App() {
   const screen = useUiStore((ui) => ui.screen);
@@ -58,7 +70,7 @@ export function App() {
   const dialog = useUiStore((ui) => ui.dialog);
   return (
     <div className="app">
-      {screen === 'title' ? <TitleScreen /> : <GameScreen />}
+      <CurrentScreen screen={screen} />
       {dialogOpen && <CurrentDialog key={dialog} dialog={dialog} />}
     </div>
   );
