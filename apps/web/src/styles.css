@@ -1884,6 +1884,20 @@ button.with-icon .sprite {
   transform: translateX(-50%);
 }
 
+.maps-dialog {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.map-new {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-start;
+}
+
+.map-new-name {
+  flex: 1 1 150px;
+}
+
 .field-row {
   display: flex;
   flex-wrap: wrap;

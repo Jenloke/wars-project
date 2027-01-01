@@ -378,6 +378,11 @@ export function openMainMenu(): void {
   useUiStore.setState({ ...IDLE_SELECTION, screen: 'title' });
 }
 
+/** Opens the map editor's list of maps: to open, start, import or export one. */
+export function openMapsDialog(): void {
+  openDialog('maps');
+}
+
 /** Opens the settings of the map being edited: its name, size and funds. */
 export function openMapSettings(): void {
   openDialog('mapSettings');

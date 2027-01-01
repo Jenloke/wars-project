@@ -18,10 +18,10 @@ export type Screen = 'title' | 'game' | 'editor';
 
 /**
  * The modal dialogs. At most one is open at a time. `load` is the save dialog
- * without saving, for when no game is on screen. `mapSettings` and `playtest`
- * belong to the map editor.
+ * without saving, for when no game is on screen. `maps`, `mapSettings` and
+ * `playtest` belong to the map editor.
  */
-export type DialogKind = 'saves' | 'load' | 'newGame' | 'mapSettings' | 'playtest';
+export type DialogKind = 'saves' | 'load' | 'newGame' | 'maps' | 'mapSettings' | 'playtest';
 
 /**
  * UI state only. The game itself lives in `GameSession`; nothing here is needed

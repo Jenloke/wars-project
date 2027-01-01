@@ -5,6 +5,7 @@ import { GameCanvas } from './ui/GameCanvas';
 import { GameDialog } from './ui/GameDialog';
 import { useKeyboardControls } from './ui/hooks';
 import { IntelPanel } from './ui/IntelPanel';
+import { MapsDialog } from './ui/MapsDialog';
 import { MapSettingsDialog } from './ui/MapSettingsDialog';
 import { Menus } from './ui/Menus';
 import { NewGameDialog, PlaytestDialog } from './ui/NewGameDialog';
@@ -39,6 +40,8 @@ function CurrentDialog({ dialog }: { dialog: DialogKind }) {
       return <NewGameDialog />;
     case 'playtest':
       return <PlaytestDialog />;
+    case 'maps':
+      return <MapsDialog />;
     case 'mapSettings':
       return <MapSettingsDialog />;
   }
