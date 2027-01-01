@@ -1884,6 +1884,15 @@ button.with-icon .sprite {
   transform: translateX(-50%);
 }
 
+/* Map editor: the map fills the window, with the brushes beside it. */
+.editor-canvas {
+  cursor: crosshair;
+}
+
+.editor-canvas.panning {
+  cursor: grab;
+}
+
 .maps-dialog {
   width: min(620px, calc(100vw - 32px));
 }
