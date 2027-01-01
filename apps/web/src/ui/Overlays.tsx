@@ -7,7 +7,7 @@ import { styleName } from '../session/playstyles';
 import { useUiStore } from '../store/uiStore';
 import { armyStyle } from './armyStyle';
 import { unitsLostToFuel } from './fuelLosses';
-import { useGameState } from './hooks';
+import { useGameState, useLeaveLabel } from './hooks';
 import { Portrait } from './Portrait';
 import { Icon } from './SpriteSvg';
 
@@ -132,6 +132,7 @@ export function PowerBanner() {
 export function GameOver() {
   const state = useGameState();
   const animating = useUiStore((ui) => ui.animating);
+  const leave = useLeaveLabel();
   if (state.status.kind !== 'won' || animating) return null;
   const army = armiesOf(ruleset, state)[state.status.winner]!;
   return (
@@ -150,8 +151,8 @@ export function GameOver() {
         </p>
         <div className="game-over-actions">
           <button type="button" className="with-icon" onClick={openMainMenu}>
-            <Icon name="mainMenu" />
-            Main menu
+            <Icon name={leave.icon} />
+            {leave.label}
           </button>
           <button type="button" className="with-icon" onClick={openGameDialog}>
             <Icon name="open" />

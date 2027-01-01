@@ -1882,6 +1882,10 @@ button.with-icon .sprite {
   transform: translateX(-50%);
 }
 
+.dialog-lead {
+  margin: 0;
+}
+
 @media (max-width: 640px) {
   .title-column {
     margin-inline: auto;

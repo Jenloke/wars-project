@@ -14,7 +14,7 @@ import {
 import { armiesOf } from '../session/armies';
 import { ruleset } from '../session/game';
 import { useUiStore } from '../store/uiStore';
-import { useGameState } from './hooks';
+import { useGameState, useLeaveLabel } from './hooks';
 import type { IconName } from './icons';
 import { Menu, type MenuItem } from './Menu';
 import { cycleMotion, MOTION_LABELS } from './motion';
@@ -111,6 +111,7 @@ function BuildMenu() {
 function MapMenu() {
   const state = useGameState();
   const motion = useUiStore((ui) => ui.motion);
+  const leave = useLeaveLabel();
   const power = ruleset.commanders[state.players[state.activePlayer]!.commander]!.power;
   const items: MenuItem[] = [];
   if (power !== null && canActivatePower(ruleset, state)) {
@@ -138,8 +139,8 @@ function MapMenu() {
     },
     {
       key: 'mainMenu',
-      label: 'Main menu',
-      icon: <Icon name="mainMenu" />,
+      label: leave.label,
+      icon: <Icon name={leave.icon} />,
       onSelect: openMainMenu,
     },
     {

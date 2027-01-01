@@ -1,7 +1,7 @@
 import { maps } from '@tactics/content';
 import { NO_TILE } from '@tactics/engine';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newDraft, type MapDraft } from '../src/editor/draft';
+import { draftToMap, newDraft, type MapDraft } from '../src/editor/draft';
 import {
   commitDraft,
   deleteMap,
@@ -18,7 +18,16 @@ import {
   undo,
   useEditorStore,
 } from '../src/editor/editorStore';
-import { mapStore, syncPlayerMaps } from '../src/session/game';
+import {
+  autosave,
+  mapStore,
+  ruleset,
+  saveStore,
+  session,
+  startPlaytest,
+  syncPlayerMaps,
+} from '../src/session/game';
+import { useUiStore } from '../src/store/uiStore';
 
 // The session's autosave listens to the page as it is imported; these stand in
 // for the page in Node, hoisted above the imports.
@@ -230,5 +239,16 @@ describe('playing the player’s maps', () => {
     syncPlayerMaps();
     expect(maps.has(id)).toBe(false);
     expect(maps.list().map((map) => map.id)).toEqual(['twinFords', 'ternReach']);
+  });
+
+  it('starts a playtest that is not autosaved', async () => {
+    finish();
+    startPlaytest(draftToMap(get().draft, ruleset), ['local', 'local'], [], []);
+    expect(useUiStore.getState()).toMatchObject({ screen: 'game', playtest: true });
+    expect(session.map.id).toBe(get().draft.id);
+    expect(session.submit({ type: 'EndTurn' })).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(session.actionCount).toBe(1);
+    expect([autosave.unsaved, saveStore.list()]).toEqual([false, []]);
   });
 });

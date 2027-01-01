@@ -15,6 +15,7 @@ export const ICON_NAMES = [
   'delete',
   'dive',
   'done',
+  'edit',
   'endTurn',
   'export',
   'fuel',

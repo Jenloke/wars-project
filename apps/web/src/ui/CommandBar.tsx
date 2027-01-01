@@ -7,7 +7,7 @@ import { ruleset, session } from '../session/game';
 import { styleName } from '../session/playstyles';
 import { useUiStore, type Mode } from '../store/uiStore';
 import { armyStyle } from './armyStyle';
-import { useGameState } from './hooks';
+import { useGameState, useLeaveLabel } from './hooks';
 import { Portrait } from './Portrait';
 import { PowerGauge } from './PowerGauge';
 import { sideStats } from './sides';
@@ -172,6 +172,7 @@ function Hint({ state }: { state: GameState }) {
 
 function Toolbar({ canOrder }: { canOrder: boolean }) {
   const mode = useUiStore((ui) => ui.mode);
+  const leave = useLeaveLabel();
   const zoom = useUiStore((ui) => ui.camera.zoom);
   return (
     <div className="hud-tools" role="toolbar" aria-label="Game">
@@ -211,10 +212,10 @@ function Toolbar({ canOrder }: { canOrder: boolean }) {
           type="button"
           className="tool"
           onClick={openMainMenu}
-          aria-label="Main menu"
-          title="Main menu"
+          aria-label={leave.label}
+          title={leave.label}
         >
-          <Icon name="mainMenu" />
+          <Icon name={leave.icon} />
         </button>
       </div>
       <button

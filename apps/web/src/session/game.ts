@@ -6,7 +6,12 @@ import {
   ruleset as rawRuleset,
   validateMap,
 } from '@tactics/content';
-import { compileRuleset, type ControllerKind, type RestoredGame } from '@tactics/engine';
+import {
+  compileRuleset,
+  type ControllerKind,
+  type MapData,
+  type RestoredGame,
+} from '@tactics/engine';
 import { startAutosave } from '../saves/autosave';
 import { isPlayerMapId, MapStore } from '../saves/mapStore';
 import {
@@ -143,6 +148,7 @@ session.onReset(() => {
   useUiStore.setState({
     ...IDLE_SELECTION,
     screen: 'game',
+    playtest: false,
     animating: false,
     cursor: Math.min(useUiStore.getState().cursor, tiles - 1),
   });
@@ -220,4 +226,20 @@ export function startNewGame(
   const map = maps.get(mapId);
   const chosen = commanders ?? defaultCommanders(map.players.length);
   playGame(newGameRecord(ruleset, map, randomSeed(), seats, chosen, styles));
+}
+
+/**
+ * Starts a game on `map`, the map open in the editor, to try it out. It is not
+ * autosaved, and leaving it goes back to the editor. The player can still keep
+ * it as a saved game, which then plays like any other.
+ */
+export function startPlaytest(
+  map: MapData,
+  seats: readonly ControllerKind[],
+  commanders: readonly string[],
+  styles: readonly string[],
+): void {
+  autosave.follow(null, false);
+  session.load(newGameRecord(ruleset, map, randomSeed(), seats, commanders, styles));
+  useUiStore.setState({ playtest: true });
 }
