@@ -1373,6 +1373,7 @@ button.with-icon .sprite {
   gap: 4px;
 }
 
+.field input,
 .field select,
 .seat-style select {
   min-height: 36px;
@@ -1384,6 +1385,7 @@ button.with-icon .sprite {
   border-radius: 6px;
 }
 
+.field input:focus-visible,
 .field select:focus-visible,
 .seat-style select:focus-visible {
   border-color: var(--accent);
@@ -1880,6 +1882,59 @@ button.with-icon .sprite {
   left: 50%;
   margin: 0;
   transform: translateX(-50%);
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field input[type='text'] {
+  width: 100%;
+}
+
+.field-wide {
+  flex: 1 1 180px;
+}
+
+.field-number {
+  flex: 0 1 auto;
+}
+
+.field-number input {
+  width: 100%;
+  min-width: 76px;
+  max-width: 130px;
+}
+
+.anchor {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.anchor:disabled {
+  opacity: 0.45;
+}
+
+.anchor legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.anchor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 16px);
+  gap: 3px;
+}
+
+.anchor-grid input {
+  width: 14px;
+  min-height: 0;
+  height: 14px;
+  margin: 0;
 }
 
 .dialog-lead {

@@ -378,6 +378,11 @@ export function openMainMenu(): void {
   useUiStore.setState({ ...IDLE_SELECTION, screen: 'title' });
 }
 
+/** Opens the settings of the map being edited: its name, size and funds. */
+export function openMapSettings(): void {
+  openDialog('mapSettings');
+}
+
 /** Opens the setup for a playtest of the map being edited. */
 export function openPlaytestDialog(): void {
   openDialog('playtest');
