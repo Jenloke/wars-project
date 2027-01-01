@@ -1,5 +1,5 @@
 import type { TileIndex } from '@tactics/engine';
-import { NO_INSETS, tileSize, type Camera, type Viewport } from '../render/camera';
+import { NO_INSETS, tileSize, type Camera, type Insets, type Viewport } from '../render/camera';
 
 /**
  * Where HUD pieces go on the board. Pure functions of the camera and sizes, in
@@ -54,6 +54,23 @@ function overlaps(a: Box, b: Box): boolean {
     a.top < b.top + b.height &&
     b.top < a.top + a.height
   );
+}
+
+/** Share of the board's width beyond which a panel counts as lying across it. */
+const ACROSS = 0.6;
+
+/**
+ * The edges of the board covered by a bar of height `top` and a side panel,
+ * which the styles dock on the left, or across the bottom of a narrow screen.
+ */
+export function sidePanelInsets(panel: Size, board: Size, top: number): Insets {
+  const across = panel.width > board.width * ACROSS;
+  return {
+    top,
+    right: 0,
+    bottom: across ? Math.ceil(panel.height) : 0,
+    left: across ? 0 : Math.ceil(panel.width),
+  };
 }
 
 export type Side = 'left' | 'right';

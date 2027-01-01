@@ -91,3 +91,37 @@ export function asciiToMap(text: string, meta: AsciiMapMeta, legend = defaultLeg
     rules: { incomePerProperty: meta.incomePerProperty },
   };
 }
+
+/**
+ * Writes a map's tiles as ASCII, one line per row, so that `asciiToMap` with the
+ * same legend reads them back. ASCII holds only terrain and who owns each
+ * property: names, units and rules are left out. Throws if a tile has no
+ * character in the legend, such as a building of a third player.
+ */
+export function mapToAscii(map: MapData, legend = defaultLegend): string {
+  const charOf = new Map<string, string>();
+  for (const [char, entry] of Object.entries(legend)) {
+    const key = `${entry.terrain} ${entry.owner}`;
+    if (!charOf.has(key)) charOf.set(key, char);
+  }
+  const owners = new Map(map.properties.map((p) => [p.y * map.width + p.x, p.owner]));
+  const rows: string[] = [];
+  for (let y = 0; y < map.height; y++) {
+    let row = '';
+    for (let x = 0; x < map.width; x++) {
+      const tile = y * map.width + x;
+      const owner = owners.get(tile);
+      const char = charOf.get(`${map.tiles[tile]} ${owner}`);
+      if (char === undefined) {
+        const whose =
+          owner === undefined ? '' : owner === null ? 'neutral ' : `player ${owner + 1} `;
+        throw new Error(
+          `The text format has no character for the ${whose}${map.tiles[tile]} at (${x},${y})`,
+        );
+      }
+      row += char;
+    }
+    rows.push(row);
+  }
+  return `${rows.join('\n')}\n`;
+}

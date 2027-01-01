@@ -11,13 +11,23 @@ import {
 } from '../input/interaction';
 import { session } from '../session/game';
 import { isMenuMode, useUiStore } from '../store/uiStore';
+import type { IconName } from './icons';
 
 /** The current game state. Re-renders the component whenever an action is applied. */
 export function useGameState(): GameState {
   return useSyncExternalStore(session.subscribe, session.getState);
 }
 
-const STEPS: Readonly<Record<string, readonly [number, number]>> = {
+const LEAVE_GAME = { label: 'Main menu', icon: 'mainMenu' } as const;
+const LEAVE_PLAYTEST = { label: 'Back to the editor', icon: 'edit' } as const;
+
+/** Where leaving the game on screen leads: the main menu, or for a playtest the editor. */
+export function useLeaveLabel(): { readonly label: string; readonly icon: IconName } {
+  return useUiStore((ui) => ui.playtest) ? LEAVE_PLAYTEST : LEAVE_GAME;
+}
+
+/** Keys that step a cursor across the map, in the game and the map editor. */
+export const STEPS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
   ArrowLeft: [-1, 0],

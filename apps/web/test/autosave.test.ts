@@ -87,6 +87,22 @@ describe('autosave', () => {
     ]);
   });
 
+  it('never writes a game that is not to be kept, and writes the next one again', async () => {
+    const { session, store, autosave } = start();
+    autosave.follow(null, false);
+    session.load(newGame(2));
+    await endTurn(session);
+    await vi.advanceTimersByTimeAsync(DELAY_MS * 2);
+    autosave.flush();
+    expect([store.list(), autosave.unsaved, autosave.saveId]).toEqual([[], false, null]);
+
+    autosave.follow(null);
+    session.load(newGame(3));
+    await endTurn(session);
+    autosave.flush();
+    expect(autosaves(store)).toHaveLength(1);
+  });
+
   it('gives each game its own autosave, and goes on with the one a game was loaded from', async () => {
     const { session, store, autosave } = start();
     await endTurn(session);

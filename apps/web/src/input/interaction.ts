@@ -366,11 +366,31 @@ export function openNewGameDialog(): void {
 
 /**
  * Leaves the game for the main menu, dropping any half-finished order. The game
- * is autosaved on the way, and the menu's Continue picks it up as it was.
+ * is autosaved on the way, and the menu's Continue picks it up as it was. A
+ * playtest is dropped, and leads back to the map editor instead.
  */
 export function openMainMenu(): void {
+  if (useUiStore.getState().playtest) {
+    useUiStore.setState({ ...IDLE_SELECTION, screen: 'editor' });
+    return;
+  }
   setGameAside();
   useUiStore.setState({ ...IDLE_SELECTION, screen: 'title' });
+}
+
+/** Opens the map editor's list of maps: to open, start, import or export one. */
+export function openMapsDialog(): void {
+  openDialog('maps');
+}
+
+/** Opens the settings of the map being edited: its name, size and funds. */
+export function openMapSettings(): void {
+  openDialog('mapSettings');
+}
+
+/** Opens the setup for a playtest of the map being edited. */
+export function openPlaytestDialog(): void {
+  openDialog('playtest');
 }
 
 /** Marks `dialog` closed, unless another dialog has replaced it meanwhile. */

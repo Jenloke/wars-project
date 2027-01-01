@@ -2,6 +2,7 @@ import { maps } from '@tactics/content';
 import type { GameState } from '@tactics/engine';
 import { sprites, type TeamRamp } from '@tactics/sprites';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { prepareEditor } from '../editor/editorStore';
 import { openLoadDialog, openNewGameDialog } from '../input/interaction';
 import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
 import { armiesFor, PORTRAIT_FALLBACK } from '../session/armies';
@@ -105,9 +106,14 @@ function Item({ icon, label, detail, aside, disabled, onSelect }: ItemProps) {
   );
 }
 
+function openEditor(): void {
+  prepareEditor();
+  useUiStore.setState({ screen: 'editor' });
+}
+
 /**
  * The main menu the page opens on: continue the game in progress, start a new
- * one or load a save. Its panels float over a map drawn from the game's own
+ * one, load a save or open the map editor. Its panels float over a map drawn from the game's own
  * sprites, the way the HUD floats over the board. Arrow keys move between the
  * items; Enter picks.
  */
@@ -204,13 +210,19 @@ export function TitleScreen() {
             onSelect={openLoadDialog}
             detail={<span className="title-detail">From your saves or a file</span>}
           />
+          <Item
+            icon="edit"
+            label="Map editor"
+            onSelect={openEditor}
+            detail={<span className="title-detail">Draw your own maps and play on them</span>}
+          />
         </nav>
 
         <p className="title-status" role="status" data-tone={error === null ? undefined : 'error'}>
           {error ??
             (savesPersist
               ? null
-              : 'This browser is blocking storage, so games are kept only until the page closes.')}
+              : 'This browser is blocking storage, so games and maps are kept only until the page closes.')}
         </p>
       </main>
 

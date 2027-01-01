@@ -2,7 +2,7 @@ import { readSave } from '@tactics/content';
 import type { RestoredGame } from '@tactics/engine';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { closeDialog, openNewGameDialog } from '../input/interaction';
-import { downloadSave, readSaveFile } from '../saves/saveFiles';
+import { downloadSave, readTextFile } from '../saves/saveFiles';
 import { SAVE_KIND_LABELS, type SaveSummary } from '../saves/saveStore';
 import { autosave, playGame, ruleset, saveStore, savesPersist, session } from '../session/game';
 import { confirmReplace } from './confirmReplace';
@@ -123,7 +123,7 @@ export function GameDialog({ mode }: GameDialogProps) {
     if (file === undefined) return;
     let game: RestoredGame;
     try {
-      game = readSave(await readSaveFile(file), ruleset);
+      game = readSave(await readTextFile(file, 'a save'), ruleset);
     } catch (error) {
       report('error', `"${file.name}" could not be loaded. ${errorMessage(error)}`);
       return;

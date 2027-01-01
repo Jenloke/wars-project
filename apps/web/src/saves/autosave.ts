@@ -17,9 +17,10 @@ export interface Autosave {
   /**
    * Writes the game on screen, then follows the next one: into the autosave
    * `saveId`, or with null into a new autosave made at its first move. Call it
-   * before the session loads that game.
+   * before the session loads that game. A game not to be `kept`, such as a
+   * playtest of a map being edited, is never written.
    */
-  follow(saveId: string | null): void;
+  follow(saveId: string | null, kept?: boolean): void;
   stop(): void;
 }
 
@@ -37,6 +38,7 @@ export function startAutosave(
 ): Autosave {
   let saveId: string | null = null;
   let unsaved = false;
+  let keeping = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const flush = () => {
@@ -54,6 +56,7 @@ export function startAutosave(
     }
   };
   const schedule = () => {
+    if (!keeping) return;
     unsaved = true;
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(flush, delayMs);
@@ -74,9 +77,10 @@ export function startAutosave(
       return unsaved;
     },
     flush,
-    follow(next) {
+    follow(next, kept = true) {
       flush();
       saveId = next;
+      keeping = kept;
       unsaved = false;
     },
     stop() {

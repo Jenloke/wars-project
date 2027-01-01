@@ -1,7 +1,19 @@
 import { profileFor } from '@tactics/ai';
-import { DEFAULT_MAP_ID, maps, readSave, ruleset as rawRuleset } from '@tactics/content';
-import { compileRuleset, type ControllerKind, type RestoredGame } from '@tactics/engine';
+import {
+  DEFAULT_MAP_ID,
+  maps,
+  readSave,
+  ruleset as rawRuleset,
+  validateMap,
+} from '@tactics/content';
+import {
+  compileRuleset,
+  type ControllerKind,
+  type MapData,
+  type RestoredGame,
+} from '@tactics/engine';
 import { startAutosave } from '../saves/autosave';
+import { isPlayerMapId, MapStore } from '../saves/mapStore';
 import {
   latestInProgress,
   MemoryStorage,
@@ -41,9 +53,23 @@ export function defaultCommanders(count: number): string[] {
 }
 
 const browserStorage = openBrowserStorage();
+const storage = browserStorage ?? new MemoryStorage();
 /** False when saves only last until the page closes (storage blocked). */
 export const savesPersist = browserStorage !== null;
-export const saveStore = new SaveStore(browserStorage ?? new MemoryStorage());
+export const saveStore = new SaveStore(storage);
+/** The maps made in the map editor. */
+export const mapStore = new MapStore(storage);
+
+/**
+ * Offers the player's maps for new games as they are now stored: those that can
+ * be played are registered, last saved first, in place of any from before.
+ */
+export function syncPlayerMaps(): void {
+  for (const { id } of maps.list()) if (isPlayerMapId(id)) maps.remove(id);
+  for (const { map } of mapStore.list()) {
+    if (map !== null && validateMap(map, rawRuleset).length === 0) maps.register(map);
+  }
+}
 
 /**
  * Resolves once the board can show another computer move: the game is on
@@ -122,6 +148,7 @@ session.onReset(() => {
   useUiStore.setState({
     ...IDLE_SELECTION,
     screen: 'game',
+    playtest: false,
     animating: false,
     cursor: Math.min(useUiStore.getState().cursor, tiles - 1),
   });
@@ -199,4 +226,20 @@ export function startNewGame(
   const map = maps.get(mapId);
   const chosen = commanders ?? defaultCommanders(map.players.length);
   playGame(newGameRecord(ruleset, map, randomSeed(), seats, chosen, styles));
+}
+
+/**
+ * Starts a game on `map`, the map open in the editor, to try it out. It is not
+ * autosaved, and leaving it goes back to the editor. The player can still keep
+ * it as a saved game, which then plays like any other.
+ */
+export function startPlaytest(
+  map: MapData,
+  seats: readonly ControllerKind[],
+  commanders: readonly string[],
+  styles: readonly string[],
+): void {
+  autosave.follow(null, false);
+  session.load(newGameRecord(ruleset, map, randomSeed(), seats, commanders, styles));
+  useUiStore.setState({ playtest: true });
 }

@@ -1,6 +1,7 @@
 # Architecture
 
-Status: **Phases 1 to 6 approved.** Sections below describe the code as built;
+Status: **Phases 1 to 6 approved; phase 7 (the map editor) built, waiting for approval.**
+Sections below describe the code as built;
 [PHASE-6.md](PHASE-6.md) records how phase 6 was planned and measured.
 Commit conventions are in [COMMITS.md](COMMITS.md); test coverage is specified in
 [TESTING.md](TESTING.md).
@@ -90,11 +91,12 @@ apps/
   web/
     src/
       render/                # camera, sprite cache, surface plan, terrain layer, units, overlays, tweens
+      editor/                # map editor: the draft (pure), its undo and autosave, map files
       input/                 # pointer + keyboard -> UI intents
       store/                 # zustand: UI state only
       session/               # GameSession: game record + action loop; controllers; armies; playstyles
-      saves/                 # saves in local storage, per-game autosave, file export/import
-      ui/                    # React DOM: main menu, map menus, panels, HUD, dialogs
+      saves/                 # saves and the player's maps in local storage, autosave, files
+      ui/                    # React DOM: main menu, map menus, panels, HUD, editor, dialogs
       App.tsx  main.tsx
 ```
 
@@ -434,14 +436,18 @@ interface MapJson {
 ```
 
 Validation also checks: `tiles.length === width * height`, every property sits on a
-property terrain, every player slot has exactly one HQ, no two units share a tile.
-Nothing in engine, renderer, or UI assumes a map size.
+property terrain, every player slot has exactly one HQ, no two units share a tile, and
+every unit stands on terrain it can enter. `checkMap` returns each problem with its kind,
+tile and player, for the map editor to put in its own words; `validateMap` gives the
+messages alone. Nothing in engine, renderer, or UI assumes a map size.
 
 ### 5.2 ASCII import
 
 `asciiToMap(text, legend, meta): MapJson`. The legend is data
 (`char -> { terrain, owner? }`); rows must be equal length or the converter throws
-with the row number.
+with the row number. `mapToAscii` writes a map back with the same legend. ASCII holds
+terrain and owners only, and the legend covers two players, so a map with a third player's
+buildings is refused; units, names and funds are left out.
 
 | Char | Meaning  | Char | Meaning        | Char | Meaning           |
 | ---- | -------- | ---- | -------------- | ---- | ----------------- |
@@ -965,8 +971,9 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   plan (`render/surfacePlan.ts`) holds, per layer, a `Uint8Array` of corner masks and one
   of variants over the `(width + 1) x (height + 1)` cells, and the layer each cell starts
   drawing from: the highest whose piece covers it whole. It is made once per terrain
-  change, and its cells are planned through a rectangle, so a map editor can re-plan the
-  3 x 3 cells round one changed tile. The object plan (`render/terrainLayer.ts`) is made
+  change, and its cells are planned through a rectangle, so one changed tile could re-plan
+  only its 3 x 3 cells. The map editor re-plans the whole map instead: on the largest map
+  it makes, 50 x 50, that fits well within a frame. The object plan (`render/terrainLayer.ts`) is made
   per terrain or ownership change. Drawing clips to the map: cell `(cx, cy)` goes at
   `cx * t - c` with `c = t - floor(t / 2)`, on whole pixels at any tile size `t`, from its
   start layer up; then objects row by row from the top, with rows below the view too
@@ -1045,10 +1052,44 @@ Sprites are vector art all the way to the screen: there is no build step and no 
     frames, so tweens are skipped while it is hidden and one in progress is cut short when
     it is hidden; otherwise the computer, which waits for them, would stop until the page
     came back. The turn banner names any units that crashed or sank as the turn began.
+- **Map editor** (`editor/`, `ui/EditorScreen.tsx`, `ui/EditorCanvas.tsx`): opened from the
+  main menu, with the map filling the window as in the game.
+  - _The draft_ (`editor/draft.ts`) is the map with terrain, owners and units per tile, so
+    two units on a tile or an unlisted building cannot be expressed. Every edit is a pure
+    function returning a new draft, or the same one if nothing changed, sharing the arrays
+    it left alone. Undo is a list of up to 100 drafts; a whole brush stroke, a resize or a
+    change of settings is one step.
+  - _Drawing_: the game's own renderer draws the draft as a game at its start
+    (`draftState`), so the map looks as it will play, with no second drawing path. The
+    brushes are the ruleset's terrain and units, shown with their own art, so new content
+    appears there with no code change. Tiles skipped by a fast drag are filled in
+    (`tileLine`).
+  - _Rules while drawing_: a unit is refused where it cannot stand, and removed if the
+    terrain under it changes to such a place. A side has one HQ, so placing it again moves
+    it, leaving plains. Units and HQs always belong to a side. New maps have two sides;
+    an imported map keeps as many as it has.
+  - _Map check_: the problems `checkMap` finds, in the player's words, under the brushes.
+    Errors keep the map from being played. A side with no units and nothing to build them
+    is only a warning.
+  - _Saving_: the map is saved 400 ms after a change, when the page is hidden, and when it
+    is left, finished or not, under `tactics.maps.<id>` (`saves/mapStore.ts`). A map
+    opened and left alone is not written. IDs start with `map-`, so a player's map never
+    stands in for a shipped one; copies and imports get a new ID.
+  - _Maps dialog_: new map, the player's maps, a copy of a shipped one, and export and
+    import as JSON (everything) or text (ASCII, terrain and buildings). Sizes are 5 to 50 a
+    side, and larger files are refused. An import that only needs finishing, say one with no
+    HQ, is opened with its problems listed; one that does not hold together is refused.
+  - _Playing_: New game lists the player's playable maps after the shipped ones
+    (`syncPlayerMaps` registers them as the dialog opens). _Playtest_ sets up a game with
+    the same dialog on the map as it stands. It is never autosaved, `UiState.playtest` is
+    set while the session holds it, and leaving it returns to the editor. Games embed their
+    map, so editing or deleting a map never changes a game already started on it.
+  - _State_ lives in its own store (`editor/editorStore.ts`), camera and cursor included, so
+    editing leaves a game set aside for the menu untouched.
 - **Zustand (UI only)**: cursor, interaction mode (`idle | moving | actionMenu |
 targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable set,
-  previewed path, which screen is showing (main menu or game), which dialog is open
-  (save and load, load only, or new game), camera, theme and animation speed. Game
+  previewed path, which screen is showing (main menu, game or map editor), which dialog is
+  open, camera, theme and animation speed. Game
   state lives in
   `GameSession`, not in the store; React subscribes to it through
   `useSyncExternalStore`.
@@ -1109,7 +1150,8 @@ targeting | unloading | buildMenu | mapMenu`), selected unit, cached reachable s
     map, day and side to move, where and when it was saved, and each side's commander,
     and is disabled when there is nothing to continue.
   - _New game_ and _Load game_ open the existing dialogs, the save dialog in a load-only
-    mode with no saving or exporting. Arrow keys move between the items.
+    mode with no saving or exporting. _Map editor_ opens the editor. Arrow keys move
+    between the items.
   - The toolbar, the Command menu (E) and the game over card return to the menu.
     Leaving autosaves at once and drops any half-finished order, and the computer waits
     while the menu is up (`boardReady` also requires the game on screen).

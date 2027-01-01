@@ -13,14 +13,15 @@ import type { Theme, ThemeChoice } from '../ui/theme';
 export type Mode =
   'idle' | 'moving' | 'actionMenu' | 'targeting' | 'unloading' | 'buildMenu' | 'mapMenu';
 
-/** What fills the window: the main menu, or the game with its HUD. */
-export type Screen = 'title' | 'game';
+/** What fills the window: the main menu, the game with its HUD, or the map editor. */
+export type Screen = 'title' | 'game' | 'editor';
 
 /**
  * The modal dialogs. At most one is open at a time. `load` is the save dialog
- * without saving, for when no game is on screen.
+ * without saving, for when no game is on screen. `maps`, `mapSettings` and
+ * `playtest` belong to the map editor.
  */
-export type DialogKind = 'saves' | 'load' | 'newGame';
+export type DialogKind = 'saves' | 'load' | 'newGame' | 'maps' | 'mapSettings' | 'playtest';
 
 /**
  * UI state only. The game itself lives in `GameSession`; nothing here is needed
@@ -29,6 +30,8 @@ export type DialogKind = 'saves' | 'load' | 'newGame';
 export interface UiState {
   /** The page opens on the main menu; starting or loading a game shows it. */
   readonly screen: Screen;
+  /** True while the game in the session is a playtest, which leads back to the map editor. */
+  readonly playtest: boolean;
   readonly mode: Mode;
   readonly cursor: TileIndex;
   readonly selectedUnit: UnitId;
@@ -76,6 +79,7 @@ export const IDLE_SELECTION = {
 export const useUiStore = create<UiState>(() => ({
   ...IDLE_SELECTION,
   screen: 'title',
+  playtest: false,
   cursor: 0,
   animating: false,
   dialogOpen: false,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleBox, intelSide, openArea, tileBox } from '../src/ui/hudLayout';
+import { bubbleBox, intelSide, openArea, sidePanelInsets, tileBox } from '../src/ui/hudLayout';
 
 const board = { width: 800, height: 600 };
 const panel = { width: 300, height: 120 };
@@ -68,5 +68,22 @@ describe('the forecast bubble', () => {
       below: true,
     });
     expect(bubbleBox(tile(760, 300), bubble, open, 8)).toMatchObject({ left: 642 });
+  });
+});
+
+describe('the map editor’s side panel', () => {
+  it('covers the left edge beside the map, or the bottom when it lies across it', () => {
+    expect(sidePanelInsets({ width: 268, height: 500 }, board, 50)).toEqual({
+      top: 50,
+      right: 0,
+      bottom: 0,
+      left: 268,
+    });
+    expect(sidePanelInsets({ width: 800, height: 220.5 }, board, 50)).toEqual({
+      top: 50,
+      right: 0,
+      bottom: 221,
+      left: 0,
+    });
   });
 });

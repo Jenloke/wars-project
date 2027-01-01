@@ -1,10 +1,19 @@
-import { applyAction, compileRuleset, createGame, NO_DAMAGE, type Action } from '@tactics/engine';
+import {
+  applyAction,
+  compileRuleset,
+  createGame,
+  NO_DAMAGE,
+  type Action,
+  type MapData,
+} from '@tactics/engine';
 import { describe, expect, it } from 'vitest';
 import {
   asciiToMap,
+  checkMap,
   DEFAULT_MOTION,
   maps,
   MapRegistry,
+  mapToAscii,
   MAX_CORNER,
   MOTION_TIMING,
   motionByMoveType,
@@ -406,6 +415,69 @@ describe('map validation', () => {
   it('rejects malformed JSON maps', () => {
     expect(() => new MapRegistry(ruleset).register({ ...twinFords, tiles: ['sea'] })).toThrow();
     expect(() => new MapRegistry(ruleset).register({ ...twinFords, formatVersion: 2 })).toThrow();
+  });
+});
+
+describe('checkMap', () => {
+  const kinds = (map: MapData) => checkMap(map, ruleset).map((problem) => problem.kind);
+
+  it('names each problem by kind, tile and player, so the editor can act on it', () => {
+    expect(checkMap(twinFords, ruleset)).toEqual([]);
+    const noHq = { ...twinFords, tiles: twinFords.tiles.map((id) => (id === 'hq' ? 'city' : id)) };
+    expect(checkMap(noHq, ruleset)).toMatchObject([
+      { kind: 'hqCount', player: 0, count: 0 },
+      { kind: 'hqCount', player: 1, count: 0 },
+    ]);
+    const first = twinFords.properties[0]!;
+    expect(kinds({ ...twinFords, properties: [...twinFords.properties, first] })).toContain(
+      'duplicateProperty',
+    );
+    expect(kinds({ ...twinFords, properties: twinFords.properties.slice(1) })).toContain(
+      'missingProperty',
+    );
+  });
+
+  it('refuses a unit on terrain it cannot enter', () => {
+    const at = (type: string, x: number, y: number) =>
+      checkMap({ ...twinFords, units: [{ x, y, type, owner: 0 }] }, ruleset);
+    expect(at('tank', 2, 2)).toEqual([]);
+    expect(at('fighter', 0, 0)).toEqual([]);
+    expect(at('tank', 0, 0)).toEqual([
+      { kind: 'unitTerrain', message: 'Tank at tile 0 cannot stand on Sea', tile: 0 },
+    ]);
+  });
+});
+
+describe('mapToAscii', () => {
+  const rowsOf = (text: string) =>
+    text
+      .trim()
+      .split('\n')
+      .map((row) => row.trim());
+
+  it('writes each shipped map as it was drawn', () => {
+    expect(rowsOf(mapToAscii(twinFords))).toEqual(rowsOf(TWIN_FORDS_ASCII));
+    expect(rowsOf(mapToAscii(ternReach))).toEqual(rowsOf(TERN_REACH_ASCII));
+  });
+
+  it('refuses what the legend has no character for', () => {
+    const third = {
+      ...twinFords,
+      properties: twinFords.properties.map((p, i) => (i === 0 ? { ...p, owner: 2 } : p)),
+    };
+    expect(() => mapToAscii(third)).toThrow(/no character for the player 3 hq at \(1,1\)/);
+  });
+});
+
+describe('the map registry', () => {
+  it('takes maps out again, and one registered under the same ID replaces the last', () => {
+    const registry = new MapRegistry(ruleset);
+    registry.register(twinFords);
+    registry.register({ ...twinFords, name: 'Redrawn' });
+    expect(registry.list().map((map) => map.name)).toEqual(['Redrawn']);
+    registry.remove('twinFords');
+    registry.remove('twinFords');
+    expect([registry.has('twinFords'), registry.list()]).toEqual([false, []]);
   });
 });
 
