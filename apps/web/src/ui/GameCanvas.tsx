@@ -17,10 +17,8 @@ import { playback } from '../render/playback';
 import { createRenderer, idleFrameAt, type Renderer } from '../render/renderer';
 import { ruleset, session } from '../session/game';
 import { IDLE_SELECTION, useUiStore } from '../store/uiStore';
+import { canvasPoint, DRAG_THRESHOLD, fitCanvas, type PointerPosition } from './canvasView';
 import { currentMotion } from './motion';
-
-/** Pointer travel, in CSS pixels, before a press becomes a pan instead of a click. */
-const DRAG_THRESHOLD = 6;
 
 /** The two ends of an action, to frame on screen: a move's start and end, or an attacker and its target. */
 function endsOf(events: readonly GameEvent[], focus: TileIndex): readonly [TileIndex, TileIndex] {
@@ -71,19 +69,8 @@ export function GameCanvas() {
     };
 
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
-      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
       const { hudInsets, camera } = useUiStore.getState();
-      const insets = {
-        top: Math.round(hudInsets.top * dpr),
-        right: Math.round(hudInsets.right * dpr),
-        bottom: Math.round(hudInsets.bottom * dpr),
-        left: Math.round(hudInsets.left * dpr),
-      };
-      const viewport = { width, height, dpr, insets };
+      const viewport = fitCanvas(canvas, hudInsets);
       const state = session.getState();
       useUiStore.setState({
         viewport,
@@ -196,18 +183,8 @@ export function GameCanvas() {
     const canvas = canvasRef.current;
     if (canvas === null) return;
 
-    /** Converts a pointer position to canvas device pixels. */
-    const toCanvas = (event: { clientX: number; clientY: number }) => {
-      const rect = canvas.getBoundingClientRect();
-      const ratio = canvas.width / rect.width;
-      return {
-        x: (event.clientX - rect.left) * ratio,
-        y: (event.clientY - rect.top) * ratio,
-        ratio,
-      };
-    };
-    const tileUnder = (event: { clientX: number; clientY: number }) => {
-      const point = toCanvas(event);
+    const tileUnder = (event: PointerPosition) => {
+      const point = canvasPoint(canvas, event);
       const { camera, viewport } = useUiStore.getState();
       const state = session.getState();
       return tileAtPoint(camera, viewport, point.x, point.y, state.width, state.height);
@@ -237,7 +214,7 @@ export function GameCanvas() {
         if (travel < DRAG_THRESHOLD) return;
         dragging = true;
       }
-      const { ratio } = toCanvas(event);
+      const { ratio } = canvasPoint(canvas, event);
       panBy((lastX - event.clientX) * ratio, (lastY - event.clientY) * ratio);
       lastX = event.clientX;
       lastY = event.clientY;
@@ -257,7 +234,7 @@ export function GameCanvas() {
     };
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      const point = toCanvas(event);
+      const point = canvasPoint(canvas, event);
       zoomBy(event.deltaY < 0 ? 1 : -1, point.x, point.y);
     };
     const onContextMenu = (event: MouseEvent) => event.preventDefault();
