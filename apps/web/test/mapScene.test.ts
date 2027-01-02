@@ -3,6 +3,7 @@ import { compileRuleset, NO_OWNER, NO_TILE, type GameState, type Unit } from '@t
 import { palette, parseSpriteSvg, SpriteLibrary, sprites } from '@tactics/sprites';
 import { describe, expect, it } from 'vitest';
 import { compileSurfaces, planSurfaces } from '../src/render/surfacePlan';
+import { compileTerrainLooks, planTerrain } from '../src/render/terrainLayer';
 import { newGameRecord } from '../src/session/gameSession';
 import { mapScene, musterAtBuildings, unitsOnMap, type SceneUnit } from '../src/ui/mapScene';
 
@@ -13,14 +14,16 @@ function unitOf(type: string, owner: number, pos: number): SceneUnit {
   return { type: ruleset.units.findIndex((unit) => unit.id === type), owner, pos };
 }
 
-/** The shipped sprites, a whole water piece and a mountain one and a half tiles tall. */
+/** The shipped sprites, a whole water piece and mountains one and a half tiles tall. */
 function testArt(): SpriteLibrary {
   const library = SpriteLibrary.fromSources({});
   for (const id of sprites.ids()) library.add(id, sprites.get(id).frames);
   const square = `<polygon points="0,0 48,0 48,48 0,48" fill="${palette.sea}"/>`;
   library.add('ground.water.15', [parseSpriteSvg(`<svg viewBox="0 0 48 48">${square}</svg>`, 'w')]);
   const peak = `<polygon points="24,0 48,72 0,72" fill="${palette.rock}"/>`;
-  library.add('terrain.mountain', [parseSpriteSvg(`<svg viewBox="0 0 48 72">${peak}</svg>`, 'm')]);
+  for (const { id } of library.variants('terrain.mountain')) {
+    library.add(id, [parseSpriteSvg(`<svg viewBox="0 0 48 72">${peak}</svg>`, id)]);
+  }
   return library;
 }
 
@@ -60,6 +63,24 @@ describe('mapScene', () => {
     const onHq = scene.objects.filter((placed) => placed.x === hq.x && placed.y === hq.y);
     expect(onHq.map((placed) => placed.owner)).toContain(1);
     expect(scene.objects.every((placed) => !placed.flip && placed.lift === 0)).toBe(true);
+  });
+
+  it('draws roads and piers that join a building just before it, in no one’s colours', () => {
+    const { objects } = mapScene(ruleset, sprites, fresh, []);
+    const plan = planTerrain(fresh, compileTerrainLooks(ruleset, sprites));
+    const joined = plan.under.flatMap((under, tile) => (under.length > 0 ? [tile] : []));
+    expect(joined.length).toBeGreaterThan(0);
+    for (const tile of joined) {
+      const x = tile % fresh.width;
+      const y = Math.floor(tile / fresh.width);
+      const here = objects.filter((placed) => placed.x === x && placed.y === y);
+      const under = plan.under[tile]!;
+      const object = plan.object[tile];
+      expect(here.map((placed) => placed.sprite)).toEqual(
+        object === undefined ? under : [...under, object],
+      );
+      expect(here.slice(0, under.length).every((placed) => placed.owner === NO_OWNER)).toBe(true);
+    }
   });
 
   it('faces odd seats left, lifts aircraft, shadows them, and draws the top row first', () => {

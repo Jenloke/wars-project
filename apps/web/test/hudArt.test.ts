@@ -54,7 +54,7 @@ describe('art in the interface', () => {
     }
     const top = (id: string) => drawn(terrainArt(ruleset, ruleset.terrainIndex.get(id)!).at(-1)!);
     expect(top('road')).toBe('terrain.road.10');
-    expect(top('bridge')).toBe('terrain.bridge.h');
+    expect(top('bridge')).toBe('terrain.bridge.10');
   });
 
   it('stacks a terrain’s ground, cover and object in its card art', () => {

@@ -4,6 +4,7 @@ import {
   MASK_SOUTH,
   MASK_WEST,
   terrainVisual,
+  type ApproachRule,
   type AutotileRule,
 } from '@tactics/content';
 import { NO_OWNER, type CompiledRuleset, type GameState } from '@tactics/engine';
@@ -16,6 +17,8 @@ import { variantAt, type SurfaceLooks, type SurfacePlan } from './surfacePlan';
  * grass, canopy) on the corner grid, from `surfacePlan.ts`. Then one object per
  * tile, row by row from the top: a road, a bridge, a building, a peak, or for
  * terrain with no ground the whole opaque tile as before surfaces existed.
+ * Under the object come the pieces that join the tile to its neighbours, such as
+ * the end of a road that runs up to a building.
  */
 
 /** Variant salt for objects, apart from every surface layer's. */
@@ -24,8 +27,18 @@ const OBJECT_SALT = 1000;
 interface Autotile {
   /** Per terrain index: 1 if a neighbour of that terrain counts as connected. */
   readonly connects: Uint8Array;
+  /** Per terrain index: 1 if a piece short of a connection may end on it. */
+  readonly endsOn: Uint8Array;
   /** Per 4-bit neighbour mask: the piece's variants, variant 0 first; empty draws nothing. */
   readonly pieces: readonly (readonly Sprite[])[];
+}
+
+/** Pieces drawn under a tile's object where its neighbours connect. */
+interface Approach {
+  /** Per terrain index: 1 if a neighbour of that terrain counts as connected. */
+  readonly connects: Uint8Array;
+  /** Per 4-bit neighbour mask: the pieces drawn, in order, each as its variants. */
+  readonly pieces: readonly (readonly (readonly Sprite[])[])[];
 }
 
 /** How one terrain type is drawn, with its sprites resolved. */
@@ -36,6 +49,18 @@ export interface TerrainLook {
    */
   readonly object: readonly Sprite[];
   readonly autotile: Autotile | undefined;
+  /** What joins the tile to its neighbours, in drawing order. */
+  readonly approaches: readonly Approach[];
+}
+
+/** Per terrain index: 1 if its ID is one of `ids`. */
+function terrainFlags(ruleset: CompiledRuleset, ids: readonly string[]): Uint8Array {
+  const out = new Uint8Array(ruleset.terrainCount);
+  for (const id of ids) {
+    const index = ruleset.terrainIndex.get(id);
+    if (index !== undefined) out[index] = 1;
+  }
+  return out;
 }
 
 function compileAutotile(
@@ -44,17 +69,28 @@ function compileAutotile(
   sprite: string,
   rule: AutotileRule,
 ): Autotile {
-  const connects = new Uint8Array(ruleset.terrainCount);
-  for (const id of rule.connectsTo) {
-    const index = ruleset.terrainIndex.get(id);
-    if (index !== undefined) connects[index] = 1;
-  }
   const pieces: (readonly Sprite[])[] = [];
   for (let mask = 0; mask < 16; mask++) {
     const id = rule.variants === undefined ? `${sprite}.${mask}` : rule.variants[mask];
     pieces.push(id === undefined ? [] : library.variants(id));
   }
-  return { connects, pieces };
+  return {
+    connects: terrainFlags(ruleset, rule.connectsTo),
+    endsOn: terrainFlags(ruleset, rule.endsOn ?? []),
+    pieces,
+  };
+}
+
+function compileApproach(
+  ruleset: CompiledRuleset,
+  library: SpriteLibrary,
+  rule: ApproachRule,
+): Approach {
+  const pieces: (readonly Sprite[])[][] = [];
+  for (let mask = 0; mask < 16; mask++) {
+    pieces.push((rule.pieces[mask] ?? []).map((id) => library.variants(id)));
+  }
+  return { connects: terrainFlags(ruleset, rule.connectsTo), pieces };
 }
 
 /** Resolves the content's visual data to sprites, once per ruleset. */
@@ -75,7 +111,10 @@ export function compileTerrainLooks(
       object = library.variants(visual.sprite);
       if (object.length === 0) object = library.variants(visual.fallback);
     }
-    return { object, autotile };
+    const approaches = (visual.approaches ?? []).map((rule) =>
+      compileApproach(ruleset, library, rule),
+    );
+    return { object, autotile, approaches };
   });
 }
 
@@ -92,10 +131,30 @@ function neighbourMask(state: GameState, tile: number, connects: Uint8Array): nu
   return mask;
 }
 
+/** The two straight lines through a tile, east to west first. */
+const LINES = [MASK_EAST | MASK_WEST, MASK_NORTH | MASK_SOUTH] as const;
+
+/**
+ * Which piece of an autotiled terrain a tile shows, as a mask of its connected
+ * sides. With fewer than two, the sides it may end on give it its missing ends:
+ * straight across if that makes a line, else to the side, which makes a bend.
+ */
+function pieceMask(state: GameState, tile: number, { connects, endsOn }: Autotile): number {
+  const mask = neighbourMask(state, tile, connects);
+  if ((mask & (mask - 1)) !== 0) return mask;
+  const reached = mask | neighbourMask(state, tile, endsOn);
+  for (const line of LINES) {
+    if ((reached & line) === line && (mask & line) === mask) return line;
+  }
+  return reached;
+}
+
 /** The objects on every tile, worked out once per terrain and ownership change. */
 export interface TerrainPlan {
   readonly width: number;
   readonly object: readonly (Sprite | undefined)[];
+  /** Per tile: what is drawn under the object, in order, such as the end of a road. */
+  readonly under: readonly (readonly Sprite[])[];
   /** Per tile: owner whose colours a building is drawn in, `NO_OWNER` for neutral. */
   readonly owner: readonly number[];
   /** Height of the tallest object, in grid units: how far objects reach up. */
@@ -107,20 +166,31 @@ function pick(variants: readonly Sprite[], tile: number, width: number): Sprite 
   return variants[variantAt(tile % width, (tile / width) | 0, OBJECT_SALT, variants.length)];
 }
 
+/** The pieces that join a tile to its neighbours, in drawing order. */
+function piecesUnder(state: GameState, tile: number, approaches: readonly Approach[]): Sprite[] {
+  return approaches.flatMap(({ connects, pieces }) =>
+    pieces[neighbourMask(state, tile, connects)]!.flatMap(
+      (variants) => pick(variants, tile, state.width) ?? [],
+    ),
+  );
+}
+
 export function planTerrain(state: GameState, looks: readonly TerrainLook[]): TerrainPlan {
   const { width } = state;
   const count = state.terrain.length;
   const object: (Sprite | undefined)[] = new Array<Sprite | undefined>(count);
+  const under: (readonly Sprite[])[] = [];
   let tallest = GRID;
   for (let tile = 0; tile < count; tile++) {
     const look = looks[state.terrain[tile]!]!;
     const sprite = look.autotile
-      ? pick(look.autotile.pieces[neighbourMask(state, tile, look.autotile.connects)]!, tile, width)
+      ? pick(look.autotile.pieces[pieceMask(state, tile, look.autotile)]!, tile, width)
       : pick(look.object, tile, width);
     object[tile] = sprite;
+    under.push(piecesUnder(state, tile, look.approaches));
     if (sprite !== undefined) tallest = Math.max(tallest, sprite.frames[0]!.height);
   }
-  return { width, object, owner: state.owner, tallest };
+  return { width, object, under, owner: state.owner, tallest };
 }
 
 /** Tiles of the map inside the view. */
@@ -186,6 +256,9 @@ export function drawTerrain(
       const at = y * mapWidth + x;
       const owner = plan.owner[at] ?? NO_OWNER;
       const px = originX + x * tile;
+      for (const piece of plan.under[at]!) {
+        ctx.drawImage(cache.get(piece, 0, NO_OWNER), px, bottom - tile);
+      }
       const object = plan.object[at];
       if (object !== undefined) {
         const image = cache.get(object, 0, owner);

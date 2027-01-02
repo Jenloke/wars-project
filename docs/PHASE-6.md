@@ -246,6 +246,11 @@ starts. 6.1 settled 1, 3 and 4 as recommended: smooth edges on the whole map wit
 toggle, tall art for mountain peaks only, and no tile grid. 6.2 built 2 as recommended:
 curves of 8 to 14 grid units for soldiers and vehicles and 20 for ships and aircraft.
 
+Changed since: no peak is taller than its tile any more, corners and road bends are tight
+facets instead of wide curves, bridges have a piece for every shape, and buildings are
+joined to the roads and water beside them. ARCHITECTURE.md section 8 describes the art as
+it is now.
+
 1. **Smooth edges replace hard pixel edges on the whole map**, with no toggle. Recommended:
    yes. The interface is already smooth.
 2. **Curves at bends**: small for foot soldiers and vehicles, wider for ships and aircraft.

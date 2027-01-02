@@ -18,8 +18,9 @@ Checks: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`.
 | Four workspace packages                        | A fifth, `packages/ai`, holds the computer opponent       | The AI then reaches the game only through the engine's public API, like any other player, and network play can reuse it outside the web app.                |
 | SVGs rasterised into an atlas PNG at 1x and 2x | SVGs rasterised at runtime, at the exact tile size        | Asked for in phase 4: art is sharp at any zoom and display scale, a new sprite is just a new file, and team colours are applied when drawing (section 8).   |
 | Subs with dive                                 | A dived unit stays visible to its opponent                | Hiding it needs per-player visibility, which arrives with fog of war (deferred by the spec). `Unit.dived` is in state for that phase to use.                |
-| Coastlines pick a variant from four neighbours | Grounds meet on a corner grid, with four-corner masks     | Phase 6.1: four-neighbour masks cannot draw inner corners, rounded outer corners or land meeting at one corner. Roads and bridges still use them.           |
+| Coastlines pick a variant from four neighbours | Grounds meet on a corner grid, with four-corner masks     | Phase 6.1: four-neighbour masks cannot draw inner corners, shaped outer corners or land meeting at one corner. Roads and bridges still use them.            |
 | Pixel-snap all drawing                         | Placement is pixel-snapped; sprite edges are anti-aliased | Phase 6.1: hard edges turned slopes and curves into staircases. Sprites still land on whole pixels, and pieces fill their cells, so tiles meet with no gap. |
+| Rounded shorelines and curved roads            | Corners are short facets, and roads turn in a tight bend  | Asked for after phase 6: wide curves turned small islands and lakes into circles and hid the tiles they stand for.                                          |
 
 Everything else in the spec stands. Unit names are generic military roles; faction
 names, commander names, art, and audio are original.
@@ -903,11 +904,23 @@ Sprites are vector art all the way to the screen: there is no build step and no 
    transparent round it: a road, a bridge, a building on a footprint, pines, a peak. Its
    variants are picked by a fixed hash of the tile, as surface variants are by cell, so
    the map looks the same on every load and every screen. Objects are drawn top row
-   first, standing on the bottom of their tile, so a tall one (a mountain peak) reaches
-   up over the row above. Terrain may declare
-   `autotile: { connectsTo: string[], variants?: Record<mask, spriteId> }`: the renderer
-   computes a 4-bit N/E/S/W mask per tile and looks the piece up. Roads and bridges
-   connect to properties, and each arm crosses its tile edge over the same span.
+   first, standing on the bottom of their tile, so a tall one would reach up over the row
+   above. None shipped does: trees and peaks keep to their own tile's patch of canopy or
+   rock, whatever lies beside it.
+   Terrain may declare `autotile: { connectsTo: string[], endsOn?: string[], variants?:
+Record<mask, spriteId> }`: the renderer computes a 4-bit N/E/S/W mask per tile and looks
+   the piece up. Roads and bridges connect to properties, and each arm crosses its tile edge
+   over the same span. Bridges bend, fork and cross as roads do, with a piece for each
+   shape; with one connection or none they are a straight piece, as a bridge always spans
+   its tile. A bridge may also land on open ground (`endsOn`), which counts only where fewer
+   than two sides connect: straight across if that makes a line, else to the side.
+   A building stands back from its tile's edge, so what reaches it needs a last stretch on
+   the building's own tile. Terrain may declare `approaches: { connectsTo, pieces:
+Record<mask, spriteId[]> }[]`, drawn on the ground under its object. Properties run the
+   road on under the building from every side one comes in by: a whole road piece if it
+   passes behind (from above, or from both sides), else a `roadEnd` piece per side that
+   stops where the building hides it. A port has a `pier` on each side with sea or reef,
+   and that water tile draws the `pierEnd` beyond the beach.
 8. **Shadows, air and water**: each unit type's shadow comes from its visual data, by
    move type: ground units stand on `ui.groundShadow`, aircraft are drawn `lift` grid
    units up with `ui.shadow` below them, ships have none. A dived unit is drawn
@@ -954,7 +967,13 @@ Sprites are vector art all the way to the screen: there is no build step and no 
   footprint or contact shade (dark tones just under it). `terrain.unknown` alone stays
   opaque, the fallback for terrain with no art and no ground.
 - Surface edges pass through the crossing points of the seam contract, and may wobble in
-  between, so shores are not ruler-straight.
+  between, so shores are not ruler-straight. They are straight facets, not curves: a
+  corner is cut across in two, outer corners within 14 grid units and inner ones within 12.
+- A bend or junction keeps its corners tight, so a road or bridge fills its tile squarely.
+- A building stands on a slab inside its tile's own patch of grass: 4 to 44 grid units
+  across, and down to 44, shade included. All of them share that baseline.
+- Trees and peaks have a ragged outline, never a plain triangle, and stay on their own
+  tile's patch of cover, clear of the corners cut off it.
 - Detail (tufts, glints, pebbles) is about as dense on every ground, and kept clear of
   cell sides so it is never cut off.
 - Lit art is never mirrored to make a variant. Pieces are turned only where their light
@@ -1227,7 +1246,8 @@ The content tests then check its damage rows, that its buildings can hold it, an
 
 **A unit-producing building** is a terrain entry with a `property`: append it to
 `terrain.ts` with `builds` (unit IDs) and `repairs` (move types it services), add a
-character for it to the ASCII legend, give it a `ground` in `terrainVisuals`, and draw
+character for it to the ASCII legend, give it a `ground` and its `approaches` in
+`terrainVisuals`, add it to `ROAD_NETWORK` there so roads run up to it, and draw
 `svg/building/<id>.svg` standing on a footprint, transparent round it, with team
 placeholders so it shows its owner. Without art it is a generic team-coloured depot. The
 build menu, repair and resupply, capture, income and the AI's production all read the
@@ -1238,7 +1258,8 @@ lies on (and a `cover`, such as `canopy`, if neighbouring tiles should merge und
 then draw its object, `svg/terrain/<id>.svg`, transparent round the feature and lit from
 the top left (section 8's map art rules), or give it `object: false` if the ground is
 the whole look. Variants (`<id>.v1.svg`) are picked by position. Terrain that tiles by
-its neighbours, like a road, takes an `autotile` rule and one sprite per neighbour mask.
+its neighbours, like a road, takes an `autotile` rule and one sprite per neighbour mask,
+or `variants` naming the piece for each mask where some share one, like a bridge.
 Terrain with no ground is drawn as one opaque sprite over its tile, as before surfaces
 existed; shipped terrain must have a ground.
 
