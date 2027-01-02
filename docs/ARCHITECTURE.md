@@ -914,6 +914,13 @@ Record<mask, spriteId> }`: the renderer computes a 4-bit N/E/S/W mask per tile a
    shape; with one connection or none they are a straight piece, as a bridge always spans
    its tile. A bridge may also land on open ground (`endsOn`), which counts only where fewer
    than two sides connect: straight across if that makes a line, else to the side.
+   A building stands back from its tile's edge, so what reaches it needs a last stretch on
+   the building's own tile. Terrain may declare `approaches: { connectsTo, pieces:
+Record<mask, spriteId[]> }[]`, drawn on the ground under its object. Properties run the
+   road on under the building from every side one comes in by: a whole road piece if it
+   passes behind (from above, or from both sides), else a `roadEnd` piece per side that
+   stops where the building hides it. A port has a `pier` on each side with sea or reef,
+   and that water tile draws the `pierEnd` beyond the beach.
 8. **Shadows, air and water**: each unit type's shadow comes from its visual data, by
    move type: ground units stand on `ui.groundShadow`, aircraft are drawn `lift` grid
    units up with `ui.shadow` below them, ships have none. A dived unit is drawn
@@ -963,6 +970,8 @@ Record<mask, spriteId> }`: the renderer computes a 4-bit N/E/S/W mask per tile a
   between, so shores are not ruler-straight. They are straight facets, not curves: a
   corner is cut across in two, outer corners within 14 grid units and inner ones within 12.
 - A bend or junction keeps its corners tight, so a road or bridge fills its tile squarely.
+- A building stands on a slab inside its tile's own patch of grass: 4 to 44 grid units
+  across, and down to 44, shade included. All of them share that baseline.
 - Trees and peaks have a ragged outline, never a plain triangle, and stay on their own
   tile's patch of cover, clear of the corners cut off it.
 - Detail (tufts, glints, pebbles) is about as dense on every ground, and kept clear of
@@ -1237,7 +1246,8 @@ The content tests then check its damage rows, that its buildings can hold it, an
 
 **A unit-producing building** is a terrain entry with a `property`: append it to
 `terrain.ts` with `builds` (unit IDs) and `repairs` (move types it services), add a
-character for it to the ASCII legend, give it a `ground` in `terrainVisuals`, and draw
+character for it to the ASCII legend, give it a `ground` and its `approaches` in
+`terrainVisuals`, add it to `ROAD_NETWORK` there so roads run up to it, and draw
 `svg/building/<id>.svg` standing on a footprint, transparent round it, with team
 placeholders so it shows its owner. Without art it is a generic team-coloured depot. The
 build menu, repair and resupply, capture, income and the AI's production all read the
