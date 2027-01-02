@@ -36,7 +36,10 @@ export interface MapScene {
   readonly height: number;
   /** Surface pieces on the corner grid (water, sand, grass, canopy), in drawing order. */
   readonly surfaces: readonly Placed[];
-  /** Objects on the tiles (roads, buildings, peaks, terrain with no ground), top row first. */
+  /**
+   * Objects on the tiles (roads, buildings, peaks, terrain with no ground), top row
+   * first, each after what joins its tile to the next: the end of a road, or a pier.
+   */
   readonly objects: readonly Placed[];
   /** Units, from the top row down, so lower ones overlap the ones above. */
   readonly units: readonly Placed[];
@@ -108,6 +111,9 @@ export function mapScene(
     const x = tile % width;
     const y = (tile / width) | 0;
     const owner = plan.owner[tile] ?? NO_OWNER;
+    for (const piece of plan.under[tile]!) {
+      objects.push({ sprite: piece, x, y, owner: NO_OWNER, flip: false, lift: 0 });
+    }
     const sprite = plan.object[tile];
     if (sprite === undefined) continue;
     const top = y + 1 - sprite.frames[0]!.height / GRID;
