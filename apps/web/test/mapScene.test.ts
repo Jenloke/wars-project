@@ -13,14 +13,16 @@ function unitOf(type: string, owner: number, pos: number): SceneUnit {
   return { type: ruleset.units.findIndex((unit) => unit.id === type), owner, pos };
 }
 
-/** The shipped sprites, a whole water piece and a mountain one and a half tiles tall. */
+/** The shipped sprites, a whole water piece and mountains one and a half tiles tall. */
 function testArt(): SpriteLibrary {
   const library = SpriteLibrary.fromSources({});
   for (const id of sprites.ids()) library.add(id, sprites.get(id).frames);
   const square = `<polygon points="0,0 48,0 48,48 0,48" fill="${palette.sea}"/>`;
   library.add('ground.water.15', [parseSpriteSvg(`<svg viewBox="0 0 48 48">${square}</svg>`, 'w')]);
   const peak = `<polygon points="24,0 48,72 0,72" fill="${palette.rock}"/>`;
-  library.add('terrain.mountain', [parseSpriteSvg(`<svg viewBox="0 0 48 72">${peak}</svg>`, 'm')]);
+  for (const { id } of library.variants('terrain.mountain')) {
+    library.add(id, [parseSpriteSvg(`<svg viewBox="0 0 48 72">${peak}</svg>`, id)]);
+  }
   return library;
 }
 

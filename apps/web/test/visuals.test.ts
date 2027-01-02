@@ -228,6 +228,15 @@ describe('surfaces for the shipped content', () => {
     );
   });
 
+  it('keeps mountains on their own tile, clear of its sides', () => {
+    const peaks = sprites.variants(terrainVisual('mountain', false).sprite);
+    expect(peaks.length).toBeGreaterThan(1);
+    for (const peak of peaks) {
+      expect(peak.frames[0]!.height, peak.id).toBe(GRID);
+      for (const [side] of SIDES) expect(span(sideAlpha(peak, side)), peak.id).toBeNull();
+    }
+  });
+
   it('lines up autotiled pieces: each connected side is painted over the same span', () => {
     const bits: readonly (readonly [number, Side])[] = [
       [MASK_NORTH, 'north'],
