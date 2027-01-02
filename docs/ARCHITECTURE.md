@@ -905,7 +905,8 @@ Sprites are vector art all the way to the screen: there is no build step and no 
    variants are picked by a fixed hash of the tile, as surface variants are by cell, so
    the map looks the same on every load and every screen. Objects are drawn top row
    first, standing on the bottom of their tile, so a tall one would reach up over the row
-   above. None shipped does: mountains keep to their own tile, inside the rock under them.
+   above. None shipped does: trees and peaks keep to their own tile's patch of canopy or
+   rock, whatever lies beside it.
    Terrain may declare `autotile: { connectsTo: string[], endsOn?: string[], variants?:
 Record<mask, spriteId> }`: the renderer computes a 4-bit N/E/S/W mask per tile and looks
    the piece up. Roads and bridges connect to properties, and each arm crosses its tile edge
@@ -962,7 +963,8 @@ Record<mask, spriteId> }`: the renderer computes a 4-bit N/E/S/W mask per tile a
   between, so shores are not ruler-straight. They are straight facets, not curves: a
   corner is cut across in two, outer corners within 14 grid units and inner ones within 12.
 - A bend or junction keeps its corners tight, so a road or bridge fills its tile squarely.
-- Peaks have a broken outline, never a plain triangle, and stay inside their tile.
+- Trees and peaks have a ragged outline, never a plain triangle, and stay on their own
+  tile's patch of cover, clear of the corners cut off it.
 - Detail (tufts, glints, pebbles) is about as dense on every ground, and kept clear of
   cell sides so it is never cut off.
 - Lit art is never mirrored to make a variant. Pieces are turned only where their light
