@@ -228,12 +228,53 @@ describe('surfaces for the shipped content', () => {
     );
   });
 
-  it('keeps mountains on their own tile, clear of its sides', () => {
-    const peaks = sprites.variants(terrainVisual('mountain', false).sprite);
-    expect(peaks.length).toBeGreaterThan(1);
-    for (const peak of peaks) {
-      expect(peak.frames[0]!.height, peak.id).toBe(GRID);
-      for (const [side] of SIDES) expect(span(sideAlpha(peak, side)), peak.id).toBeNull();
+  it('keeps trees and peaks on their tile’s own patch of cover, whatever lies beside it', () => {
+    // Each corner of a cell, with where the quarter of the tile centred there starts in it.
+    const quarters: readonly (readonly [number, number, number])[] = [
+      [CORNER_NW, 0, 0],
+      [CORNER_NE, 1, 0],
+      [CORNER_SE, 1, 1],
+      [CORNER_SW, 0, 1],
+    ];
+    const size = GRID * 2;
+    const half = size / 2;
+    const covered = visuals.filter((visual) => visual.cover && visual.object !== false);
+    expect(covered.map((visual) => visual.sprite)).toEqual(
+      expect.arrayContaining(['terrain.forest', 'terrain.mountain']),
+    );
+    for (const visual of covered) {
+      const layer = surfaceLayers.find(({ id }) => id === visual.cover)!;
+      const pieces = cornerPieces(sprites, layer.sprite);
+      // Where every piece that can lie under the tile is painted.
+      const patch = new Uint8Array(size * size).fill(1);
+      for (const [corner, qx, qy] of quarters) {
+        for (let mask = 1; mask < MASK_COUNT; mask++) {
+          if ((mask & corner) === 0) continue;
+          for (const piece of pieces[mask]!) {
+            const pixels = rasterize(piece.frames[0]!, size);
+            for (let y = 0; y < half; y++) {
+              for (let x = 0; x < half; x++) {
+                const inCell = (y + qy * half) * size + x + qx * half;
+                const onTile = (y + (1 - qy) * half) * size + x + (1 - qx) * half;
+                if (pixels[inCell * 4 + 3] === 0) patch[onTile] = 0;
+              }
+            }
+          }
+        }
+      }
+      const objects = sprites.variants(visual.sprite);
+      expect(objects.length, visual.sprite).toBeGreaterThan(1);
+      for (const object of objects) {
+        expect(object.frames[0]!.height, object.id).toBe(GRID);
+        const pixels = rasterize(object.frames[0]!, size);
+        const outside: string[] = [];
+        patch.forEach((inside, i) => {
+          if (inside === 0 && pixels[i * 4 + 3]! > 0) {
+            outside.push(`${(i % size) / 2},${Math.floor(i / size) / 2}`);
+          }
+        });
+        expect(outside, `${object.id} leaves its patch`).toEqual([]);
+      }
     }
   });
 
