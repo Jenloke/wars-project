@@ -61,6 +61,7 @@ export {
   terrainVisuals,
   unitVisual,
   unitVisuals,
+  type ApproachRule,
   type AutotileRule,
   type MotionStyle,
   type SurfaceLayer,

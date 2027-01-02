@@ -30,6 +30,17 @@ export interface AutotileRule {
 }
 
 /**
+ * Pieces that join a tile to its neighbours, drawn on its ground under any object:
+ * the end of a road that runs up to a building, or a pier from a port to the sea.
+ */
+export interface ApproachRule {
+  /** Terrain IDs that count as a connection. */
+  readonly connectsTo: readonly string[];
+  /** Sprite IDs per 4-bit neighbour mask, in drawing order. No entry draws nothing. */
+  readonly pieces: Readonly<Record<number, readonly string[]>>;
+}
+
+/**
  * A surface drawn on the corner grid, a grid offset from the tiles by half a
  * tile: a ground (water, sand, grass) or a cover over it (forest canopy). Where
  * tiles of a surface meet tiles that are not, its pieces draw the edge between
@@ -69,6 +80,8 @@ export interface TerrainVisual {
   /** Drawn when `sprite` has no art yet. */
   readonly fallback: string;
   readonly autotile?: AutotileRule | undefined;
+  /** What joins the tile to its neighbours, drawn in this order under the object. */
+  readonly approaches?: readonly ApproachRule[] | undefined;
   /**
    * Surface the tile lies on. With one, `sprite` is an object standing on that
    * ground, transparent around it. Without one, the tile is drawn as before
@@ -134,6 +147,42 @@ export const FALLBACK_SPRITES = {
 
 const ROAD_NETWORK = ['road', 'bridge', 'city', 'base', 'hq', 'port', 'airport'];
 
+/** An approach whose pieces for each neighbour mask, 1 to 15, are `piecesOf(mask)`. */
+function approach(
+  connectsTo: readonly string[],
+  piecesOf: (mask: number) => readonly string[],
+): ApproachRule {
+  const pieces: Record<number, readonly string[]> = {};
+  for (let mask = 1; mask < 16; mask++) pieces[mask] = piecesOf(mask);
+  return { connectsTo, pieces };
+}
+
+/** One piece for every connected side: `<sprite>.<side>`, by its mask bit. */
+function perSide(sprite: string, mask: number): string[] {
+  return [MASK_NORTH, MASK_EAST, MASK_SOUTH, MASK_WEST]
+    .filter((side) => (mask & side) !== 0)
+    .map((side) => `${sprite}.${side}`);
+}
+
+/**
+ * Roads and bridges end at the edge of a building's tile, and the building stands
+ * back from it. So the road runs on under the building, from every side that one
+ * comes in by. From above, or from both sides, it passes behind the building as a
+ * whole road piece. Otherwise it stops short, out of sight, so that its end does
+ * not show beyond the walls.
+ */
+const ROAD_TO_BUILDING = approach(['road', 'bridge'], (mask) => {
+  const sides = MASK_EAST | MASK_WEST;
+  const passes = (mask & MASK_NORTH) !== 0 || (mask & sides) === sides;
+  return passes ? [`terrain.road.${mask}`] : perSide('terrain.roadEnd', mask);
+});
+
+/** A port has a pier on every side with open water, over the beach to the edge of its tile. */
+const PIER = approach(['sea', 'reef'], (mask) => perSide('terrain.pier', mask));
+
+/** The rest of the pier, standing in the water beside the port. */
+const PIER_END = approach(['port'], (mask) => perSide('terrain.pierEnd', mask));
+
 /** Open ground a bridge may land on where no road meets it. */
 const BRIDGEHEADS = ['plains', 'forest', 'mountain', 'shoal'];
 
@@ -171,14 +220,14 @@ export const terrainVisuals: Readonly<Record<string, Partial<TerrainVisual>>> = 
   },
   forest: { ground: 'grass', cover: 'canopy' },
   mountain: { ground: 'grass', cover: 'rock' },
-  sea: { ground: 'water', object: false },
-  city: { ground: 'grass' },
-  base: { ground: 'grass' },
-  hq: { ground: 'grass' },
+  sea: { ground: 'water', object: false, approaches: [PIER_END] },
+  city: { ground: 'grass', approaches: [ROAD_TO_BUILDING] },
+  base: { ground: 'grass', approaches: [ROAD_TO_BUILDING] },
+  hq: { ground: 'grass', approaches: [ROAD_TO_BUILDING] },
   shoal: { ground: 'sand', object: false },
-  reef: { ground: 'water' },
-  port: { ground: 'grass' },
-  airport: { ground: 'grass' },
+  reef: { ground: 'water', approaches: [PIER_END] },
+  port: { ground: 'grass', approaches: [PIER, ROAD_TO_BUILDING] },
+  airport: { ground: 'grass', approaches: [ROAD_TO_BUILDING] },
 };
 
 /** How terrain `id` is drawn. `isProperty` picks the building convention. */
