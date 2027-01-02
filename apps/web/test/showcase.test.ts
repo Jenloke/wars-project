@@ -30,7 +30,7 @@ describe('the showcase map', () => {
     );
   });
 
-  it('has a 3 x 3 forest and bridges running both ways', () => {
+  it('has a 3 x 3 forest and bridges running both ways and round corners', () => {
     let forest = false;
     for (let y = 0; y + 2 < height; y++) {
       for (let x = 0; x + 2 < width; x++) {
@@ -49,6 +49,11 @@ describe('the showcase map', () => {
     const eastWest = bridges.some(([x, y]) => at(x!, y! - 1) === 'sea');
     const northSouth = bridges.some(([x, y]) => at(x! - 1, y!) === 'sea');
     expect([eastWest, northSouth]).toEqual([true, true]);
+    // At a corner, one bridge lies to the side and another above.
+    const corner = bridges.some(
+      ([x, y]) => at(x! - 1, y!) === 'bridge' && at(x!, y! - 1) === 'bridge',
+    );
+    expect(corner).toBe(true);
   });
 
   it('has land that meets other land only at a corner, both ways round', () => {

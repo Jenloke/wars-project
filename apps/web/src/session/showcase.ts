@@ -12,8 +12,9 @@ import type { MapData } from '@tactics/engine';
  * - a lone islet, a one-tile lake at (16,9) and land running off the map edge;
  * - a 3 x 3 forest at (6..8,1..3) and mountain ranges;
  * - road loops, bends and T-junctions;
- * - shoals between grass and sea, reefs, an east-west bridge at (11..14,7) and
- *   a north-south one at (8,13..14);
+ * - shoals between grass and sea, reefs, an east-west bridge at (11..14,7), a
+ *   north-south one at (8,13..14), and one that turns twice from the road at
+ *   (24,15) to land on open ground at (22,16);
  * - a unit of every type, on forest, mountain, shoal, bridge, sea and grass.
  *
  * It is never registered, so players never see it.
@@ -35,8 +36,8 @@ export const SHOWCASE_ASCII = `
   ~~~~~~~~B~~~~~~~~~..=.C.=..bh.
   ~~~~~~~~B~~~~*~~~~~.=...=.....
   ~~.C.=====..~~~~*~~.=====..a.~
-  ~~...=.F.=..Q~~~~~~~~..~~~..~~
-  ~.~..=====.~~~~~~~~~~~~~~~~~~~
+  ~~...=.F.=..Q~~~~~~~~..~B~..~~
+  ~.~..=====.~~~~~~~~~~~BBB~~~~~
   ~~~~.MMM..~~~~~~~~~~~~~~~~~~~~
   ~~~..MM...~~~~~~~~~~~~~~~~~~~~
 `;
