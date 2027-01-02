@@ -127,12 +127,18 @@ export const FALLBACK_SPRITES = {
 
 const ROAD_NETWORK = ['road', 'bridge', 'city', 'base', 'hq', 'port', 'airport'];
 
-/** A bridge runs north-south only when it has no east or west connection. */
+/**
+ * A bridge bends, forks and crosses like a road, with a piece for each of those
+ * shapes. It always spans its whole tile, so with one connection or none it is a
+ * straight piece, running east to west unless its one connection is north or south.
+ */
 function bridgeVariants(): Record<number, string> {
   const variants: Record<number, string> = {};
   for (let mask = 0; mask < 16; mask++) {
-    const horizontal = (mask & (MASK_EAST | MASK_WEST)) !== 0 || mask === 0;
-    variants[mask] = horizontal ? 'terrain.bridge.h' : 'terrain.bridge.v';
+    let piece = mask;
+    if ((mask & (MASK_NORTH | MASK_SOUTH)) === mask) piece = MASK_NORTH | MASK_SOUTH;
+    if ((mask & (MASK_EAST | MASK_WEST)) === mask) piece = MASK_EAST | MASK_WEST;
+    variants[mask] = `terrain.bridge.${piece}`;
   }
   return variants;
 }

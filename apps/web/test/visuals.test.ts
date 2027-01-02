@@ -245,9 +245,7 @@ describe('surfaces for the shipped content', () => {
           const id = rule.variants?.[mask] ?? `${visuals[i]!.sprite}.${mask}`;
           for (const piece of sprites.variants(id)) {
             const painted = span(sideAlpha(piece, side));
-            // A set that maps masks to a few pieces (a bridge runs one way only)
-            // may leave a side unpainted; a full set connects on every side it should.
-            if (painted === null && rule.variants !== undefined) continue;
+            expect(painted, `${piece.id} connects ${side}`).not.toBeNull();
             spans.add(JSON.stringify(painted));
           }
         }
