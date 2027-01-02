@@ -16,6 +16,13 @@ export interface AutotileRule {
   /** Terrain IDs that count as a connection. */
   readonly connectsTo: readonly string[];
   /**
+   * Terrain IDs a piece may end on: they count as a connection only where fewer
+   * than two sides connect already, to give the piece its missing ends. One
+   * straight across is taken before one to the side, so a bridge keeps its line
+   * onto open ground and turns only where it must.
+   */
+  readonly endsOn?: readonly string[] | undefined;
+  /**
    * Sprite ID per 4-bit neighbour mask. When omitted the sprite is
    * `<sprite>.<mask>`. A mask with no entry draws nothing.
    */
@@ -127,6 +134,9 @@ export const FALLBACK_SPRITES = {
 
 const ROAD_NETWORK = ['road', 'bridge', 'city', 'base', 'hq', 'port', 'airport'];
 
+/** Open ground a bridge may land on where no road meets it. */
+const BRIDGEHEADS = ['plains', 'forest', 'mountain', 'shoal'];
+
 /**
  * A bridge bends, forks and crosses like a road, with a piece for each of those
  * shapes. It always spans its whole tile, so with one connection or none it is a
@@ -157,7 +167,7 @@ export const terrainVisuals: Readonly<Record<string, Partial<TerrainVisual>>> = 
   road: { ground: 'grass', autotile: { connectsTo: ROAD_NETWORK } },
   bridge: {
     ground: 'water',
-    autotile: { connectsTo: ROAD_NETWORK, variants: bridgeVariants() },
+    autotile: { connectsTo: ROAD_NETWORK, endsOn: BRIDGEHEADS, variants: bridgeVariants() },
   },
   forest: { ground: 'grass', cover: 'canopy' },
   mountain: { ground: 'grass', cover: 'rock' },

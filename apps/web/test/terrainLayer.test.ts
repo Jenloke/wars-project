@@ -53,6 +53,21 @@ describe('bridges', () => {
     expect(pieces('~=~', '~B~', '~~~')[1]).toBe('- 5 -');
     expect(pieces('~~~', '~B~', '~~~')[1]).toBe('- 10 -');
   });
+
+  it('land on open ground where no road meets them, straight on if they can', () => {
+    // The corner of a two-tile L turns to the land beside it, not out to sea.
+    expect(pieces('~~~', '.B~', '~B~', '~.~')).toEqual(['- - -', '- 12 -', '- 5 -', '- - -']);
+    // Straight across comes before a turn to the side.
+    expect(pieces('~~~', '=B.', '~.~')[1]).toBe('2 10 -');
+    // A lone bridge runs between the land it joins.
+    expect(pieces('~.~', '~B~', '~.~')[1]).toBe('- 5 -');
+    expect(pieces('~.~', '.B~', '~~~')[1]).toBe('- 9 -');
+  });
+
+  it('do not fork to the land they pass', () => {
+    expect(pieces('.....', '.BBB.', '.....')[1]).toBe('- 10 10 10 -');
+    expect(pieces('...', '.B.', '.B.', '...').slice(1, 3)).toEqual(['- 5 -', '- 5 -']);
+  });
 });
 
 describe('roads', () => {

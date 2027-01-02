@@ -24,6 +24,8 @@ const OBJECT_SALT = 1000;
 interface Autotile {
   /** Per terrain index: 1 if a neighbour of that terrain counts as connected. */
   readonly connects: Uint8Array;
+  /** Per terrain index: 1 if a piece short of a connection may end on it. */
+  readonly endsOn: Uint8Array;
   /** Per 4-bit neighbour mask: the piece's variants, variant 0 first; empty draws nothing. */
   readonly pieces: readonly (readonly Sprite[])[];
 }
@@ -44,17 +46,20 @@ function compileAutotile(
   sprite: string,
   rule: AutotileRule,
 ): Autotile {
-  const connects = new Uint8Array(ruleset.terrainCount);
-  for (const id of rule.connectsTo) {
-    const index = ruleset.terrainIndex.get(id);
-    if (index !== undefined) connects[index] = 1;
-  }
+  const flags = (ids: readonly string[]): Uint8Array => {
+    const out = new Uint8Array(ruleset.terrainCount);
+    for (const id of ids) {
+      const index = ruleset.terrainIndex.get(id);
+      if (index !== undefined) out[index] = 1;
+    }
+    return out;
+  };
   const pieces: (readonly Sprite[])[] = [];
   for (let mask = 0; mask < 16; mask++) {
     const id = rule.variants === undefined ? `${sprite}.${mask}` : rule.variants[mask];
     pieces.push(id === undefined ? [] : library.variants(id));
   }
-  return { connects, pieces };
+  return { connects: flags(rule.connectsTo), endsOn: flags(rule.endsOn ?? []), pieces };
 }
 
 /** Resolves the content's visual data to sprites, once per ruleset. */
@@ -92,6 +97,24 @@ function neighbourMask(state: GameState, tile: number, connects: Uint8Array): nu
   return mask;
 }
 
+/** The two straight lines through a tile, east to west first. */
+const LINES = [MASK_EAST | MASK_WEST, MASK_NORTH | MASK_SOUTH] as const;
+
+/**
+ * Which piece of an autotiled terrain a tile shows, as a mask of its connected
+ * sides. With fewer than two, the sides it may end on give it its missing ends:
+ * straight across if that makes a line, else to the side, which makes a bend.
+ */
+function pieceMask(state: GameState, tile: number, { connects, endsOn }: Autotile): number {
+  const mask = neighbourMask(state, tile, connects);
+  if ((mask & (mask - 1)) !== 0) return mask;
+  const reached = mask | neighbourMask(state, tile, endsOn);
+  for (const line of LINES) {
+    if ((reached & line) === line && (mask & line) === mask) return line;
+  }
+  return reached;
+}
+
 /** The objects on every tile, worked out once per terrain and ownership change. */
 export interface TerrainPlan {
   readonly width: number;
@@ -115,7 +138,7 @@ export function planTerrain(state: GameState, looks: readonly TerrainLook[]): Te
   for (let tile = 0; tile < count; tile++) {
     const look = looks[state.terrain[tile]!]!;
     const sprite = look.autotile
-      ? pick(look.autotile.pieces[neighbourMask(state, tile, look.autotile.connects)]!, tile, width)
+      ? pick(look.autotile.pieces[pieceMask(state, tile, look.autotile)]!, tile, width)
       : pick(look.object, tile, width);
     object[tile] = sprite;
     if (sprite !== undefined) tallest = Math.max(tallest, sprite.frames[0]!.height);
