@@ -8,6 +8,7 @@ import {
   surfaceLayers,
   terrainVisual,
   unitVisual,
+  type ApproachRule,
   type SurfaceLayer,
 } from '@tactics/content';
 import { compileRuleset } from '@tactics/engine';
@@ -68,6 +69,11 @@ function span(alpha: readonly number[]): [number, number] | null {
   const first = alpha.findIndex((a) => a > 0);
   if (first < 0) return null;
   return [first, alpha.length - 1 - [...alpha].reverse().findIndex((a) => a > 0)];
+}
+
+/** The terrain that some approaches connect to. */
+function approachesTo(approaches: readonly ApproachRule[] | undefined): string[] {
+  return (approaches ?? []).flatMap((rule) => rule.connectsTo);
 }
 
 /** Each side of a cell, with the corners at its two ends, in the order its pixels run. */
@@ -228,7 +234,7 @@ describe('surfaces for the shipped content', () => {
     );
   });
 
-  it('keeps trees and peaks on their tile’s own patch of cover, whatever lies beside it', () => {
+  it('keeps trees, peaks and buildings on their tile’s own patch, whatever lies beside it', () => {
     // Each corner of a cell, with where the quarter of the tile centred there starts in it.
     const quarters: readonly (readonly [number, number, number])[] = [
       [CORNER_NW, 0, 0],
@@ -238,14 +244,9 @@ describe('surfaces for the shipped content', () => {
     ];
     const size = GRID * 2;
     const half = size / 2;
-    const covered = visuals.filter((visual) => visual.cover && visual.object !== false);
-    expect(covered.map((visual) => visual.sprite)).toEqual(
-      expect.arrayContaining(['terrain.forest', 'terrain.mountain']),
-    );
-    for (const visual of covered) {
-      const layer = surfaceLayers.find(({ id }) => id === visual.cover)!;
+    /** Where every piece of a layer that can lie under a tile is painted. */
+    const patchOf = (layer: SurfaceLayer): Uint8Array => {
       const pieces = cornerPieces(sprites, layer.sprite);
-      // Where every piece that can lie under the tile is painted.
       const patch = new Uint8Array(size * size).fill(1);
       for (const [corner, qx, qy] of quarters) {
         for (let mask = 1; mask < MASK_COUNT; mask++) {
@@ -262,19 +263,120 @@ describe('surfaces for the shipped content', () => {
           }
         }
       }
-      const objects = sprites.variants(visual.sprite);
-      expect(objects.length, visual.sprite).toBeGreaterThan(1);
+      return patch;
+    };
+    const standing = visuals.flatMap((visual, i) => {
+      if (visual.object === false) return [];
+      const id = visual.cover ?? (ruleset.terrain[i]!.isProperty ? visual.ground : undefined);
+      const layer = surfaceLayers.find((candidate) => candidate.id === id);
+      return layer === undefined ? [] : [{ layer, objects: sprites.variants(visual.sprite) }];
+    });
+    expect(standing.flatMap(({ objects }) => objects.map((object) => object.id))).toEqual(
+      expect.arrayContaining([
+        'terrain.forest',
+        'terrain.mountain',
+        'building.base',
+        'building.hq',
+      ]),
+    );
+    for (const { layer, objects } of standing) {
+      const patch = patchOf(layer);
       for (const object of objects) {
         expect(object.frames[0]!.height, object.id).toBe(GRID);
         const pixels = rasterize(object.frames[0]!, size);
+        // A roof may stand out against the land behind it, so look from the middle down.
+        const top = layer.id === 'grass' ? half : 0;
         const outside: string[] = [];
         patch.forEach((inside, i) => {
-          if (inside === 0 && pixels[i * 4 + 3]! > 0) {
+          if (i >= top * size && inside === 0 && pixels[i * 4 + 3]! > 0) {
             outside.push(`${(i % size) / 2},${Math.floor(i / size) / 2}`);
           }
         });
         expect(outside, `${object.id} leaves its patch`).toEqual([]);
       }
+    }
+  });
+
+  /** Every side of a tile: its mask bit, its opposite, and the pixel `along` steps in from it. */
+  const INWARD: readonly (readonly [number, number, Side, (a: number, b: number) => number])[] = [
+    [MASK_NORTH, MASK_SOUTH, 'north', (along, across) => along * GRID + across],
+    [MASK_EAST, MASK_WEST, 'east', (along, across) => across * GRID + GRID - 1 - along],
+    [MASK_SOUTH, MASK_NORTH, 'south', (along, across) => (GRID - 1 - along) * GRID + across],
+    [MASK_WEST, MASK_EAST, 'west', (along, across) => across * GRID + along],
+  ];
+
+  /** Alpha of every pixel of some sprites laid over each other. */
+  function alphaOf(ids: readonly string[]): number[] {
+    const layers = ids.map((id) => rasterize(sprites.get(id).frames[0]!, GRID));
+    return Array.from({ length: GRID * GRID }, (_unused, i) =>
+      Math.max(0, ...layers.map((pixels) => pixels[i * 4 + 3]!)),
+    );
+  }
+
+  it('joins every road, bridge and pier to its building from both sides of the tile edge', () => {
+    ruleset.terrain.forEach((terrain, i) => {
+      const { autotile, approaches } = visuals[i]!;
+      // What the tile reaches out to must reach back: a road, or the rest of a pier.
+      for (const id of [...(autotile?.connectsTo ?? []), ...approachesTo(approaches)]) {
+        const other = ruleset.terrain.findIndex((candidate) => candidate.id === id);
+        const back = [
+          ...(visuals[other]!.autotile?.connectsTo ?? []),
+          ...approachesTo(visuals[other]!.approaches),
+        ];
+        expect(back, `${id} to ${terrain.id}`).toContain(terrain.id);
+      }
+      for (const { pieces } of approaches ?? []) {
+        for (const piece of Object.values(pieces).flat())
+          expect(sprites.has(piece), piece).toBe(true);
+      }
+    });
+  });
+
+  it('runs roads and piers right up to the building, with no ground showing between', () => {
+    // Across a tile's side, the paved part of a road, and a pier's planks.
+    const widths = { road: [16, 31], pier: { upright: [18, 30], level: [24, 34] } } as const;
+    visuals.forEach((visual, i) => {
+      if (!ruleset.terrain[i]!.isProperty) return;
+      const walls = alphaOf([visual.sprite]);
+      expect(visual.approaches?.length, visual.sprite).toBeGreaterThan(0);
+      for (const { connectsTo, pieces } of visual.approaches!) {
+        for (let mask = 1; mask < 16; mask++) {
+          const paint = alphaOf(pieces[mask]!);
+          for (const [bit, , side, at] of INWARD) {
+            if ((mask & bit) === 0) continue;
+            const upright = side === 'north' || side === 'south';
+            const [first, last] = connectsTo.includes('road')
+              ? widths.road
+              : widths.pier[upright ? 'upright' : 'level'];
+            for (let across = first; across <= last; across++) {
+              // Inwards from the side: paint all the way until the building hides it.
+              let along = 0;
+              while (along < GRID && walls[at(along, across)] === 0) {
+                const name = `${pieces[mask]!.join('+')} under ${visual.sprite}, ${along} in from ${side}`;
+                expect(paint[at(along, across)], name).toBe(255);
+                along++;
+              }
+              expect(along, `${visual.sprite} ends what comes from ${side}`).toBeLessThan(GRID);
+            }
+          }
+        }
+      }
+    });
+  });
+
+  it('carries a pier on over the beach into the water, across the same span', () => {
+    const beach = Math.max(...surfaceLayers.map((layer) => layer.reach)) - GRID / 2;
+    for (const [bit, opposite, side, at] of INWARD) {
+      const near = sprites.get(`terrain.pier.${bit}`);
+      const far = sprites.get(`terrain.pierEnd.${opposite}`);
+      const facing = INWARD.find(([other]) => other === opposite)!;
+      const planks = span(sideAlpha(near, side))!;
+      expect(planks, near.id).not.toBeNull();
+      expect(span(sideAlpha(far, facing[2])), far.id).toEqual(planks);
+      const paint = alphaOf([`terrain.pierEnd.${bit}`]);
+      const middle = Math.round((planks[0] + planks[1]) / 2);
+      // Well past where the beach ends.
+      expect(paint[at(2 * beach + 4, middle)], `terrain.pierEnd.${bit}`).toBe(255);
     }
   });
 
